@@ -1,0 +1,12 @@
+#!/bin/sh
+# wpa_cli action script: automatically run DHCP whenever a saved/new Wi-Fi connects.
+IFACE="$1"
+EVENT="$2"
+
+case "$EVENT" in
+CONNECTED)
+	udhcpc -i "$IFACE" -n -q -t 5 >/dev/null 2>&1 &
+	;;
+DISCONNECTED)
+	;;
+esac

@@ -1,0 +1,7 @@
+# Create stable /dev/input/touchscreen symlink ONLY for the real Atmel finger touch node
+# (excludes ATML1000 UNKNOWN HID collection and WACOM pen/mouse nodes)
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ATTRS{name}!="*UNKNOWN*", ATTRS{name}!="*WACOM*", SYMLINK+="input/touchscreen"
+
+# Keep Clover Trail I2C (INT33B1) and SDIO Wi-Fi (INT33BB) out of runtime autosuspend
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="INT33B1:*", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="INT33BB:*", ATTR{power/control}="on"

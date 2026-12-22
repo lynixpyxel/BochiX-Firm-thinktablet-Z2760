@@ -1,0 +1,7 @@
+config BR2_PACKAGE_TPT2_LVGL_DEMO
+	bool "tpt2-lvgl-demo (minimal button + counter)"
+	select BR2_PACKAGE_LVGL
+	help
+	  Minimal LVGL v9.2.2 touchscreen test application for ThinkPad Tablet 2
+	  (3682). Renders a large tap button that increments a counter, plus -1
+	  and Reset buttons and live fbdev/evdev diagnostic status.

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_LVGL
+	bool "lvgl (v9.2.2 fbdev + evdev)"
+	help
+	  Light and Versatile Graphics Library (LVGL) v9.2.2 built as a static
+	  library with Linux fbdev display and evdev input drivers enabled.
+
+	  https://lvgl.io/

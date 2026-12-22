@@ -1,0 +1,60 @@
+#!/bin/sh
+# Start minimal LVGL IoT dashboard on /dev/fb0 unless tpt2.shell=1 is in kernel cmdline.
+
+DAEMON="/usr/bin/tpt2-lvgl-demo"
+PIDFILE="/var/run/tpt2-lvgl-demo.pid"
+LOGFILE="/var/log/tpt2-lvgl-demo.log"
+
+case "$1" in
+start)
+	if grep -qw 'tpt2\.shell=1' /proc/cmdline; then
+		echo "tpt2.shell=1 active: skipping LVGL demo, switching to tty2 login shell"
+		chvt 2 2>/dev/null || true
+		exit 0
+	fi
+
+	echo "Starting tpt2-lvgl-demo..."
+	# Wait for /dev/fb0 and for ATML1000 touchscreen (/dev/input/touchscreen) to finish probing
+	i=0
+	while [ ! -e /dev/fb0 ] && [ "$i" -lt 25 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	i=0
+	while [ ! -e /dev/input/touchscreen ] && [ "$i" -lt 25 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+
+	# Quiet console printk on tty1 so USB/kernel messages do not paint over LVGL
+	# (all messages remain available via dmesg on tty2 / SSH)
+	dmesg -n 2 2>/dev/null || true
+
+	# Hide blinking fbcon cursor and clear tty1
+	if [ -w /sys/class/graphics/fbcon/cursor_blink ]; then
+		echo 0 > /sys/class/graphics/fbcon/cursor_blink
+	fi
+	if [ -w /dev/tty1 ]; then
+		printf '\033[2J\033[H\033[?25l' > /dev/tty1
+	fi
+
+	start-stop-daemon -S -b -m -p "$PIDFILE" -x /bin/sh -- -c "exec $DAEMON >$LOGFILE 2>&1"
+	;;
+stop)
+	echo "Stopping tpt2-lvgl-demo..."
+	start-stop-daemon -K -p "$PIDFILE" -q || true
+	rm -f "$PIDFILE"
+	dmesg -n 7 2>/dev/null || true
+	if [ -w /sys/class/graphics/fbcon/cursor_blink ]; then
+		echo 1 > /sys/class/graphics/fbcon/cursor_blink
+	fi
+	;;
+restart|reload)
+	"$0" stop
+	"$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac

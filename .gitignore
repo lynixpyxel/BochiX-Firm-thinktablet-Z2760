@@ -1,0 +1,38 @@
+# Built USB disk images (> 100 MB, exceeds GitHub file size limit)
+images/
+*.img
+*.img*
+*.iso
+*.vfat
+*.ext2
+*.ext4
+
+# Buildroot download / build trees
+buildroot-*/
+output/
+dl/
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+
+# C/CMake local build artifacts
+build/
+CMakeCache.txt
+CMakeFiles/
+*.o
+*.a
+*.so
+
+# Local secrets & private configs (never commit real HA tokens or Wi-Fi passwords)
+.env
+*.secret.json
+config.local.json
+prefs.local.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/

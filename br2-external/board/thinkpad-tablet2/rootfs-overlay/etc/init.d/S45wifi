@@ -1,0 +1,91 @@
+#!/bin/sh
+# Initialize Broadcom SDIO Wi-Fi (INT33BB _UID 2), wpa_supplicant, and auto-DHCP hook.
+
+WPA_CONF="/etc/wpa_supplicant.conf"
+WPA_CTRL="/var/run/wpa_supplicant"
+WPA_ACT="/usr/sbin/tpt2-wifi-action"
+
+ensure_conf() {
+	if [ ! -f "$WPA_CONF" ] || ! grep -q '^update_config=1' "$WPA_CONF" 2>/dev/null; then
+		cat > "$WPA_CONF" <<'EOF'
+ctrl_interface=/var/run/wpa_supplicant
+update_config=1
+country=ID
+EOF
+		chmod 600 "$WPA_CONF"
+	fi
+}
+
+find_wlan_iface() {
+	for p in /sys/class/net/wlan* /sys/class/net/wl*; do
+		if [ -d "$p" ]; then
+			basename "$p"
+			return 0
+		fi
+	done
+	return 1
+}
+
+start_wifi_bg() {
+	ensure_conf
+
+	if [ -d /sys/firmware/efi/efivars ] && ! mountpoint -q /sys/firmware/efi/efivars 2>/dev/null; then
+		mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+	fi
+
+	for ctl in /sys/bus/platform/devices/INT33BB:*/power/control; do
+		[ -w "$ctl" ] && echo on > "$ctl" 2>/dev/null || true
+	done
+
+	for rf in /sys/class/rfkill/rfkill*/soft; do
+		[ -w "$rf" ] && echo 0 > "$rf" 2>/dev/null || true
+	done
+
+	iw reg set ID 2>/dev/null || true
+	modprobe brcmfmac feature_disable=0x82800 roamoff=1 2>/dev/null || true
+
+	i=0
+	IFACE=""
+	while [ "$i" -lt 20 ]; do
+		IFACE="$(find_wlan_iface || true)"
+		[ -n "$IFACE" ] && break
+		sleep 0.4
+		i=$((i + 1))
+	done
+
+	[ -z "$IFACE" ] && exit 0
+
+	ip link set "$IFACE" up 2>/dev/null || ifconfig "$IFACE" up 2>/dev/null || true
+	iw dev "$IFACE" set power_save off 2>/dev/null || true
+	mkdir -p "$WPA_CTRL"
+
+	if ! pidof wpa_supplicant >/dev/null 2>&1; then
+		wpa_supplicant -B -i "$IFACE" -c "$WPA_CONF" -D nl80211 >/var/log/wpa_supplicant.log 2>&1 || true
+		sleep 1
+	fi
+
+	# Enable all saved profiles for automatic reconnect and attach DHCP action daemon
+	wpa_cli -i "$IFACE" enable_network all >/dev/null 2>&1 || true
+	if [ -x "$WPA_ACT" ] && ! pidof wpa_cli >/dev/null 2>&1; then
+		wpa_cli -B -i "$IFACE" -a "$WPA_ACT" >/dev/null 2>&1 || true
+	fi
+}
+
+case "$1" in
+start)
+	echo "Starting Wi-Fi subsystem (background)..."
+	start_wifi_bg &
+	;;
+stop)
+	killall wpa_cli 2>/dev/null || true
+	killall wpa_supplicant 2>/dev/null || true
+	;;
+restart|reload)
+	"$0" stop
+	"$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac

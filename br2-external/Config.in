@@ -1,0 +1,4 @@
+menu "ThinkPad Tablet 2 (3682) Packages"
+	source "$BR2_EXTERNAL_TPT2_PATH/package/lvgl/Config.in"
+	source "$BR2_EXTERNAL_TPT2_PATH/package/tpt2-lvgl-demo/Config.in"
+endmenu

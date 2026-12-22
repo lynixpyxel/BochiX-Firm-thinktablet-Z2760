@@ -1,0 +1,22 @@
+--- a/drivers/i2c/busses/i2c-designware-platdrv.c
++++ b/drivers/i2c/busses/i2c-designware-platdrv.c
+@@ -336,7 +336,9 @@
+ 	pm_runtime_use_autosuspend(device);
+ 	pm_runtime_set_active(device);
+ 
+-	if (dev->shared_with_punit)
++	if (dev->shared_with_punit ||
++	    (has_acpi_companion(device) &&
++	     acpi_dev_hid_match(ACPI_COMPANION(device), "INT33B1")))
+ 		pm_runtime_get_noresume(device);
+ 
+ 	pm_runtime_enable(device);
+@@ -397,7 +399,7 @@
+ 	{ "HISI02A2", 0 },
+ 	{ "HISI02A3", 0 },
+ 	{ "HYGO0010", ACCESS_INTR_MASK },
+-	{ "INT33B1", 0 },	/* Intel Cloverview */
++	{ "INT33B1", ACCESS_POLLING },	/* Intel Cloverview: bypass flaky GSI 10 IRQ */
+ 	{ "INT33C2", 0 },
+ 	{ "INT33C3", 0 },
+ 	{ "INT3432", 0 },

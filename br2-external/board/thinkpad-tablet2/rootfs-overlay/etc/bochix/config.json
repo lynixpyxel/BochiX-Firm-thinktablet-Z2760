@@ -1,0 +1,34 @@
+{
+  "ha_url": "",
+  "ha_token": "",
+  "poll_interval_sec": 3,
+  "idle_oled_min": 10,
+  "weather": {
+    "name": "Haurpanggung, Garut",
+    "lat": -7.2167,
+    "lon": 107.9000
+  },
+  "light_slider": {
+    "name": "Lampu Bardi",
+    "entity_id": ""
+  },
+  "volume_slider": {
+    "name": "Volume PC",
+    "entity_id": ""
+  },
+  "power_sensor": {
+    "power_entity": "",
+    "voltage_entity": "",
+    "current_entity": "",
+    "energy_entity": ""
+  },
+  "devices": [],
+  "scenes": [],
+  "automations": [],
+  "sensors": [
+    { "name": "Daya", "entity_id": "", "unit": "W", "shape": "sunny12" },
+    { "name": "Tegangan", "entity_id": "", "unit": "V", "shape": "clover4" },
+    { "name": "Arus", "entity_id": "", "unit": "A", "shape": "arch" },
+    { "name": "Energi", "entity_id": "", "unit": "kWh", "shape": "circle" }
+  ]
+}
