@@ -104,13 +104,10 @@ rm -rf output/build/tpt2-lvgl-demo-1.0.0
 
 1. Flash `disk.img` to a USB flash drive and boot ThinkPad Tablet 2 from USB first.
 2. (Optional) Configure your Wi-Fi, Home Assistant (`:8080`), and Theme on USB first; the installer automatically copies your live `/etc/wpa_supplicant.conf`, `/etc/bochix/config.json`, and `/etc/bochix/prefs.json` to the eMMC.
-3. Open a shell on the tablet via SSH (`ssh root@<tablet-ip>`, password `tpt2`) or local USB keyboard (`Ctrl+Alt+F2`), then run:
-   ```sh
-   bochix-install-emmc
-   ```
-4. Verify the detected target disk (`/dev/mmcblk0`, e.g. `SEM64G`), then type `YA-INSTALL-EMMC`.
-5. The installer creates a clean GPT table (`128 MB` FAT32 ESP with both `/EFI/BOOT/bootia32.efi` and `/EFI/Microsoft/Boot/bootmgfw.efi` for Lenovo 32-bit UEFI compatibility + full remaining ~58 GB `ext4` rootfs), writes a unique `PARTUUID` + `ESP UUID` into `grub.cfg`, and copies the live system.
-6. Run `poweroff`, **unplug the USB flash drive**, and power the tablet back on. BochiX will boot directly from internal eMMC (verified on tab **Sistem -> Storage: eMMC Internal**).
+3. Open the **Install** tab on the left navigation rail (this tab appears **only when booted from USB** and disappears automatically once BochiX runs from internal eMMC).
+4. Tap **Install BochiX ke eMMC Internal**, confirm on the 2-step prompt (**Ya, Hapus & Install**), and wait for the live progress bar & log to reach **100%**.
+5. Tap **Matikan Tablet (Cabut USB lalu Nyalakan)**, **unplug the USB flash drive**, and power the tablet back on. BochiX will boot directly from internal eMMC (with the **Install** tab gone and **Sistem -> Storage: eMMC Internal** shown).
+   *(CLI alternative via SSH / `Ctrl+Alt+F2` is still available via `bochix-install-emmc`.)*
 
 ---
 

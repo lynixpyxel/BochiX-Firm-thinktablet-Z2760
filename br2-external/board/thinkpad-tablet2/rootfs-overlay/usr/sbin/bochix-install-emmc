@@ -8,6 +8,7 @@
 #
 # Preserves your live /etc/wpa_supplicant.conf, /etc/bochix/config.json, and prefs.json!
 set -eu
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 TARGET_DISK="/dev/mmcblk0"
 AUTO_YES=0

@@ -19,6 +19,7 @@ add_executable(tpt2-lvgl-demo
     bochix_cfg.c
     ha_client.c
     web_cfg.c
+    emmc_inst.c
 )
 target_include_directories(tpt2-lvgl-demo PRIVATE
     ${LVGL_INCLUDE_DIR}

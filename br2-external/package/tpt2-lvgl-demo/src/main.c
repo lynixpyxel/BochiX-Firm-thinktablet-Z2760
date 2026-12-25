@@ -39,12 +39,13 @@
 #include "bochix_cfg.h"
 #include "ha_client.h"
 #include "web_cfg.h"
+#include "emmc_inst.h"
 
 #define BITS_PER_LONG (sizeof(unsigned long) * 8)
 #define NBITS(x) ((((x) - 1) / BITS_PER_LONG) + 1)
 #define TEST_BIT(bit, arr) (((arr)[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1UL)
 
-#define NUM_TABS      7
+#define NUM_TABS      8
 #define NUM_SEEDS     5
 #define MAX_LOGS      5
 #define MAX_ROOMS     8
@@ -398,6 +399,28 @@ static struct {
     lv_obj_t *sys_weather_cfg_lbl;
     lv_obj_t *sys_oled_cfg_lbl;
 
+    /* Tab 7: Install ke eMMC (hanya muncul saat boot dari USB, hilang saat sudah di eMMC) */
+    bool            show_install_tab;
+    emmc_snapshot_t emmc_snap;
+    uint32_t        last_emmc_gen;
+    int             emmc_creep_ticks;
+    lv_obj_t *inst_shape;
+    lv_obj_t *inst_icon_lbl;
+    lv_obj_t *inst_badge;
+    lv_obj_t *inst_badge_lbl;
+    lv_obj_t *inst_src_lbl;
+    lv_obj_t *inst_tgt_lbl;
+    lv_obj_t *inst_warn_lbl;
+    lv_obj_t *inst_start_btn;
+    lv_obj_t *inst_confirm_box;
+    lv_obj_t *inst_confirm_yes_btn;
+    lv_obj_t *inst_done_box;
+    lv_obj_t *inst_retry_btn;
+    lv_obj_t *inst_bar;
+    lv_obj_t *inst_pct_lbl;
+    lv_obj_t *inst_step_lbl;
+    lv_obj_t *inst_log_lbl;
+
     /* Modal: Power Menu */
     lv_obj_t *power_modal;
     lv_obj_t *power_actions_box;
@@ -431,7 +454,7 @@ static struct {
 } g;
 
 static const char *const TAB_NAMES[NUM_TABS] = {
-    "Beranda", "Ruangan", "Otomasi", "Energi", "Wi-Fi", "Tema", "Sistem"
+    "Beranda", "Ruangan", "Otomasi", "Energi", "Wi-Fi", "Tema", "Sistem", "Install"
 };
 static const char *const TAB_TITLES[NUM_TABS] = {
     "BochiX",
@@ -440,7 +463,8 @@ static const char *const TAB_TITLES[NUM_TABS] = {
     "Pemantauan Energi",
     "Manajer Wi-Fi",
     "Tema & Tampilan",
-    "Sistem & Konfigurasi"
+    "Sistem & Konfigurasi",
+    "Install BochiX ke eMMC"
 };
 static const char *const TAB_ICONS[NUM_TABS] = {
     LV_SYMBOL_HOME,
@@ -449,7 +473,8 @@ static const char *const TAB_ICONS[NUM_TABS] = {
     LV_SYMBOL_BATTERY_FULL,
     LV_SYMBOL_WIFI,
     LV_SYMBOL_TINT,
-    LV_SYMBOL_SETTINGS
+    LV_SYMBOL_SETTINGS,
+    LV_SYMBOL_DOWNLOAD
 };
 static const char *const DAY_NAMES_ID[7] = { "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu" };
 static const char *const MON_NAMES_ID[12] = {
@@ -567,6 +592,7 @@ static void rebuild_dynamic_ui(void);
 static void refresh_ha_ui(void);
 static void refresh_home_hub(void);
 static void refresh_standby_content(void);
+static void refresh_install_ui(void);
 
 /* ==================== Animations & Toast ==================== */
 
@@ -1153,24 +1179,12 @@ static void refresh_system_telemetry(void)
     }
 
     if (g.sys_storage_lbl) {
-        char root_dev[64] = "";
-        FILE *fmp = fopen("/proc/mounts", "r");
-        if (fmp) {
-            char d[64], mp[64];
-            while (fscanf(fmp, "%63s %63s %*[^\n]\n", d, mp) == 2) {
-                if (strcmp(mp, "/") == 0 && strcmp(d, "rootfs") != 0 && strcmp(d, "/dev/root") != 0) {
-                    snprintf(root_dev, sizeof(root_dev), "%s", d);
-                }
-            }
-            fclose(fmp);
-        }
-        bool on_emmc = (strncmp(root_dev, "/dev/mmcblk", 11) == 0);
-        if (on_emmc) {
-            snprintf(buf, sizeof(buf), "Storage: eMMC Internal (%s)", root_dev);
-        } else if (access("/dev/mmcblk0", F_OK) == 0) {
-            snprintf(buf, sizeof(buf), "Storage: USB (eMMC siap: bochix-install-emmc)");
+        if (g.emmc_snap.booted_from_emmc) {
+            snprintf(buf, sizeof(buf), "Storage: eMMC Internal (%s)", g.emmc_snap.root_dev);
+        } else if (g.emmc_snap.emmc_present) {
+            snprintf(buf, sizeof(buf), "Storage: USB Live (buka tab Install untuk pasang ke eMMC)");
         } else {
-            snprintf(buf, sizeof(buf), "Storage: USB (%s)", root_dev[0] ? root_dev : "live");
+            snprintf(buf, sizeof(buf), "Storage: USB (%s)", g.emmc_snap.root_dev);
         }
         lv_label_set_text(g.sys_storage_lbl, buf);
     }
@@ -1305,6 +1319,7 @@ static void apply_theme(void)
     lv_obj_set_style_border_color(g.nav_indicator, lv_color_hex(sd->primary), 0);
 
     for (int i = 0; i < NUM_TABS; i++) {
+        if (!g.nav_icons[i] || !g.nav_lbls[i]) continue;
         bool act = (i == g.active_tab);
         lv_obj_set_style_text_color(g.nav_icons[i], lv_color_hex(act ? sd->on_primary_container : sf->text_secondary), 0);
         lv_obj_set_style_text_color(g.nav_lbls[i], lv_color_hex(act ? sf->text_primary : sf->text_secondary), 0);
@@ -1383,9 +1398,21 @@ static void apply_theme(void)
         lv_obj_set_style_text_color(g.toast_lbl, lv_color_hex(sd->on_primary_container), 0);
     }
 
+    if (g.inst_bar) {
+        lv_obj_set_style_bg_color(g.inst_bar, lv_color_hex(sf->surface_highest), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(g.inst_bar, lv_color_hex(sd->primary), LV_PART_INDICATOR);
+    }
+    if (g.inst_warn_lbl) lv_obj_set_style_text_color(g.inst_warn_lbl, lv_color_hex(sf->err_fg), 0);
+    if (g.inst_confirm_yes_btn) {
+        lv_obj_set_style_bg_color(g.inst_confirm_yes_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_border_color(g.inst_confirm_yes_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_text_color(g.inst_confirm_yes_btn, lv_color_hex(sf->danger_fg), 0);
+    }
+
     refresh_tema_tab();
     refresh_catalog_selection(false);
     refresh_ha_ui();
+    refresh_install_ui();
     render_logs();
     g.last_wifi_gen = UINT32_MAX;
     lv_obj_report_style_change(NULL);
@@ -1590,21 +1617,28 @@ static void refresh_wifi_ui(void)
 static void switch_to_tab(int idx)
 {
     if (idx < 0 || idx >= NUM_TABS) return;
+    if (idx == 7 && !g.show_install_tab) return;
+    if (g.emmc_snap.state == EMMC_ST_RUNNING && idx != 7) {
+        show_toast("Tunggu instalasi eMMC selesai terlebih dahulu");
+        return;
+    }
     g.active_tab = idx;
     lv_label_set_text(g.page_title_lbl, TAB_TITLES[idx]);
 
     for (int i = 0; i < NUM_TABS; i++) {
+        if (!g.tab_views[i]) continue;
         if (i == idx) lv_obj_remove_flag(g.tab_views[i], LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(g.tab_views[i], LV_OBJ_FLAG_HIDDEN);
     }
 
     int32_t cur_y = lv_obj_get_y(g.nav_indicator);
-    int32_t tgt_y = 84 + idx * 76 + 5;
+    int32_t tgt_y = 78 + idx * 74 + 4;
     anim_obj_y(g.nav_indicator, cur_y, tgt_y, 380);
 
     apply_theme();
     if (idx == 4) wifi_mgr_request_refresh();
     if (idx == 6) refresh_system_telemetry();
+    if (idx == 7) refresh_install_ui();
 }
 
 /* ==================== Timers (Poll Wi-Fi, NTP, HA, Weather & Auto-OLED) ==================== */
@@ -1659,6 +1693,38 @@ static void on_poll_timer(lv_timer_t *t)
             refresh_ha_ui();
         }
     }
+
+    if (g.show_install_tab) {
+        emmc_snapshot_t es;
+        emmc_inst_get_snapshot(&es);
+        if (es.generation != g.last_emmc_gen) {
+            emmc_state_t prev_st = g.emmc_snap.state;
+            g.emmc_snap = es;
+            g.last_emmc_gen = es.generation;
+            g.emmc_creep_ticks = 0;
+            refresh_install_ui();
+            if (prev_st != EMMC_ST_DONE && es.state == EMMC_ST_DONE) {
+                if (g.inst_shape) m3_anim_bounce_scale(g.inst_shape, 256, g.prefs.motion, 480);
+                add_log("Instalasi BochiX ke eMMC selesai!", true);
+            } else if (prev_st != EMMC_ST_ERROR && es.state == EMMC_ST_ERROR) {
+                add_log("Instalasi eMMC gagal, cek log", true);
+            }
+        } else if (g.emmc_snap.state == EMMC_ST_RUNNING && g.emmc_snap.step_num == 5 && g.inst_bar) {
+            /* Gentle visual creep during 15-25s rootfs copy so bar stays alive */
+            g.emmc_creep_ticks++;
+            if (g.emmc_creep_ticks % 3 == 0) {
+                int32_t v = lv_bar_get_value(g.inst_bar);
+                if (v < 89) {
+                    lv_bar_set_value(g.inst_bar, v + 1, LV_ANIM_OFF);
+                    if (g.inst_pct_lbl) {
+                        char pb[16];
+                        snprintf(pb, sizeof(pb), "%d%%", (int)(v + 1));
+                        lv_label_set_text(g.inst_pct_lbl, pb);
+                    }
+                }
+            }
+        }
+    }
 }
 
 static void on_clock_timer(lv_timer_t *t)
@@ -1676,9 +1742,10 @@ static void on_clock_timer(lv_timer_t *t)
     /* Auto-OLED Standby after configured idle minutes (default 10 min) */
     int idle_min = g.ha_snap.cfg.idle_oled_min;
     bool splash_open = (g.splash_overlay != NULL);
+    bool installing = (g.emmc_snap.state == EMMC_ST_RUNNING);
     bool standby_hidden = (g.standby_overlay && lv_obj_has_flag(g.standby_overlay, LV_OBJ_FLAG_HIDDEN));
 
-    if (!splash_open && idle_min > 0 && standby_hidden) {
+    if (!splash_open && !installing && idle_min > 0 && standby_hidden) {
         uint32_t idle_ms = lv_display_get_inactive_time(NULL);
         uint32_t limit_ms = (uint32_t)idle_min * 60000U;
         if (idle_ms >= limit_ms) {
@@ -2566,22 +2633,23 @@ static void build_nav_rail(lv_obj_t *scr)
 
     g.nav_indicator = lv_obj_create(rail);
     lv_obj_remove_style_all(g.nav_indicator);
-    lv_obj_set_size(g.nav_indicator, 64, 38);
-    lv_obj_set_pos(g.nav_indicator, 12, 89);
-    lv_obj_set_style_radius(g.nav_indicator, 19, 0);
+    lv_obj_set_size(g.nav_indicator, 64, 36);
+    lv_obj_set_pos(g.nav_indicator, 12, 82);
+    lv_obj_set_style_radius(g.nav_indicator, 18, 0);
     lv_obj_set_style_bg_opa(g.nav_indicator, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g.nav_indicator, 2, 0);
     lv_obj_remove_flag(g.nav_indicator, LV_OBJ_FLAG_CLICKABLE);
 
     for (int i = 0; i < NUM_TABS; i++) {
+        if (i == 7 && !g.show_install_tab) continue;
         lv_obj_t *btn = lv_button_create(rail);
         lv_obj_remove_style_all(btn);
         lv_obj_add_style(btn, &g.st_focus, LV_STATE_FOCUS_KEY);
-        lv_obj_set_size(btn, 80, 68);
-        lv_obj_set_pos(btn, 4, 84 + i * 76);
+        lv_obj_set_size(btn, 80, 64);
+        lv_obj_set_pos(btn, 4, 78 + i * 74);
         lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(btn, 5, 0);
+        lv_obj_set_style_pad_row(btn, 4, 0);
         lv_obj_add_event_cb(btn, on_tab_click, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
         if (g.group) lv_group_add_obj(g.group, btn);
 
@@ -3662,6 +3730,376 @@ static void build_tab_sistem(lv_obj_t *body)
     refresh_system_telemetry();
 }
 
+/* ==================== Tab 7: Install BochiX ke eMMC (USB Live Only) ==================== */
+
+static void refresh_install_ui(void)
+{
+    if (!g.show_install_tab || !g.inst_bar) return;
+    const theme_preset_t *sf = thm();
+    const seed_colors_t *sd = seed();
+    const emmc_snapshot_t *es = &g.emmc_snap;
+    char buf[128];
+
+    m3_shape_t sh = M3_SHAPE_COOKIE9;
+    uint32_t col = sd->primary_container;
+    uint32_t ic_col = sd->on_primary_container;
+    const char *sym = LV_SYMBOL_DOWNLOAD;
+    const char *bd_txt = "USB Live";
+    uint32_t bd_bg = sf->surface_highest;
+    uint32_t bd_fg = sf->text_primary;
+
+    if (es->state == EMMC_ST_RUNNING) {
+        sh = M3_SHAPE_CLOVER4;
+        col = sd->primary;
+        ic_col = sd->on_primary;
+        sym = LV_SYMBOL_REFRESH;
+        bd_txt = "Menginstal...";
+        bd_bg = sd->primary_container;
+        bd_fg = sd->on_primary_container;
+    } else if (es->state == EMMC_ST_DONE) {
+        sh = M3_SHAPE_SOFT_BURST;
+        col = sf->ok_bg;
+        ic_col = sf->ok_fg;
+        sym = LV_SYMBOL_OK;
+        bd_txt = "Selesai";
+        bd_bg = sf->ok_bg;
+        bd_fg = sf->ok_fg;
+    } else if (es->state == EMMC_ST_ERROR) {
+        sh = M3_SHAPE_DIAMOND;
+        col = sf->danger_bg;
+        ic_col = sf->danger_fg;
+        sym = LV_SYMBOL_WARNING;
+        bd_txt = "Gagal";
+        bd_bg = sf->danger_bg;
+        bd_fg = sf->danger_fg;
+    } else if (!es->emmc_present) {
+        sh = M3_SHAPE_CIRCLE;
+        col = sf->surface_highest;
+        ic_col = sf->text_secondary;
+        bd_txt = "Tidak Ada eMMC";
+    }
+
+    m3_shape_set(g.inst_shape, sh, false, col);
+    lv_label_set_text(g.inst_icon_lbl, sym);
+    lv_obj_set_style_text_color(g.inst_icon_lbl, lv_color_hex(ic_col), 0);
+    lv_obj_set_style_bg_color(g.inst_badge, lv_color_hex(bd_bg), 0);
+    lv_obj_set_style_text_color(g.inst_badge_lbl, lv_color_hex(bd_fg), 0);
+    lv_label_set_text(g.inst_badge_lbl, bd_txt);
+
+    snprintf(buf, sizeof(buf), "Sumber USB : %s", es->root_dev);
+    lv_label_set_text(g.inst_src_lbl, buf);
+    if (es->emmc_present) {
+        snprintf(buf, sizeof(buf), "Target eMMC : %s (%s, %s)",
+                 es->emmc_dev, es->emmc_model, es->emmc_size_str);
+    } else {
+        snprintf(buf, sizeof(buf), "Target eMMC : /dev/mmcblk0 tidak terdeteksi");
+    }
+    lv_label_set_text(g.inst_tgt_lbl, buf);
+
+    lv_bar_set_value(g.inst_bar, es->progress, LV_ANIM_OFF);
+    snprintf(buf, sizeof(buf), "%d%%", es->progress);
+    lv_label_set_text(g.inst_pct_lbl, buf);
+    lv_label_set_text(g.inst_step_lbl, es->step_text);
+    lv_label_set_text(g.inst_log_lbl, es->log_text);
+
+    /* Action controls visibility by state */
+    if (es->state == EMMC_ST_IDLE) {
+        if (es->emmc_present) lv_obj_remove_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_done_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_retry_btn, LV_OBJ_FLAG_HIDDEN);
+    } else if (es->state == EMMC_ST_RUNNING) {
+        lv_obj_add_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_done_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_retry_btn, LV_OBJ_FLAG_HIDDEN);
+    } else if (es->state == EMMC_ST_DONE) {
+        lv_obj_add_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(g.inst_done_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_retry_btn, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(g.inst_done_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(g.inst_retry_btn, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void on_inst_open_confirm(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (!g.emmc_snap.emmc_present || g.emmc_snap.state != EMMC_ST_IDLE) return;
+    lv_obj_add_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_inst_cancel_confirm(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(g.inst_start_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_inst_confirm_yes(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+    if (emmc_inst_start()) {
+        m3_anim_bounce_scale(g.inst_shape, 224, g.prefs.motion, 420);
+        add_log("Memulai instalasi BochiX ke eMMC...", true);
+    } else {
+        show_toast("Gagal memulai instalasi eMMC");
+    }
+}
+
+static void on_inst_retry(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    emmc_inst_reset_error();
+}
+
+static void on_inst_poweroff(lv_event_t *e)
+{
+    (void)e;
+    lv_label_set_text(g.standby_clock_lbl, "Mematikan...");
+    if (g.standby_date_lbl) lv_label_set_text(g.standby_date_lbl, "Cabut USB lalu nyalakan tablet");
+    if (g.standby_weather_lbl) lv_label_set_text(g.standby_weather_lbl, "BochiX siap boot dari eMMC internal");
+    lv_obj_remove_flag(g.standby_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_refr_now(NULL);
+    emmc_inst_poweroff_now(false);
+}
+
+static void on_inst_reboot(lv_event_t *e)
+{
+    (void)e;
+    lv_label_set_text(g.standby_clock_lbl, "Restart...");
+    if (g.standby_date_lbl) lv_label_set_text(g.standby_date_lbl, "Cabut flashdisk USB sekarang");
+    if (g.standby_weather_lbl) lv_label_set_text(g.standby_weather_lbl, "BochiX siap boot dari eMMC internal");
+    lv_obj_remove_flag(g.standby_overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_refr_now(NULL);
+    emmc_inst_poweroff_now(true);
+}
+
+static void build_tab_install(lv_obj_t *body)
+{
+    if (!g.show_install_tab) return;
+
+    lv_obj_t *tab = lv_obj_create(body);
+    lv_obj_remove_style_all(tab);
+    lv_obj_set_size(tab, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(tab, 16, 0);
+    lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
+    g.tab_views[7] = tab;
+
+    /* Left: Installer Summary, Warning & Safe 2-Step Confirmation */
+    lv_obj_t *left = lv_obj_create(tab);
+    lv_obj_remove_style_all(left);
+    lv_obj_add_style(left, &g.st_card, 0);
+    lv_obj_set_size(left, LV_PCT(46), LV_PCT(100));
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(left, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    lv_obj_t *ltop = lv_obj_create(left);
+    lv_obj_remove_style_all(ltop);
+    lv_obj_set_size(ltop, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(ltop, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(ltop, 12, 0);
+
+    lv_obj_t *hdr = lv_obj_create(ltop);
+    lv_obj_remove_style_all(hdr);
+    lv_obj_set_size(hdr, LV_PCT(100), 68);
+    lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *hleft = lv_obj_create(hdr);
+    lv_obj_remove_style_all(hleft);
+    lv_obj_set_size(hleft, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(hleft, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(hleft, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(hleft, 14, 0);
+
+    lv_obj_t *sbox = lv_obj_create(hleft);
+    lv_obj_remove_style_all(sbox);
+    lv_obj_set_size(sbox, 62, 62);
+    g.inst_shape = m3_shape_create(sbox, M3_SHAPE_COOKIE9, false, 58, seed()->primary_container);
+    lv_obj_center(g.inst_shape);
+    g.inst_icon_lbl = lv_label_create(sbox);
+    lv_label_set_text(g.inst_icon_lbl, LV_SYMBOL_DOWNLOAD);
+    lv_obj_set_style_text_font(g.inst_icon_lbl, &lv_font_montserrat_20, 0);
+    lv_obj_center(g.inst_icon_lbl);
+
+    lv_obj_t *hcol = lv_obj_create(hleft);
+    lv_obj_remove_style_all(hcol);
+    lv_obj_set_size(hcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(hcol, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(hcol, 4, 0);
+
+    lv_obj_t *ht = lv_label_create(hcol);
+    lv_obj_add_style(ht, &g.st_title, 0);
+    lv_label_set_text(ht, "Install ke eMMC");
+
+    lv_obj_t *hs = lv_label_create(hcol);
+    lv_obj_add_style(hs, &g.st_muted, 0);
+    lv_label_set_text(hs, "Halaman ini hilang otomatis setelah di eMMC");
+
+    g.inst_badge = lv_obj_create(hdr);
+    lv_obj_remove_style_all(g.inst_badge);
+    lv_obj_set_size(g.inst_badge, 114, 30);
+    lv_obj_set_style_radius(g.inst_badge, 15, 0);
+    lv_obj_set_style_bg_opa(g.inst_badge, LV_OPA_COVER, 0);
+    g.inst_badge_lbl = lv_label_create(g.inst_badge);
+    lv_obj_set_style_text_font(g.inst_badge_lbl, &lv_font_montserrat_12, 0);
+    lv_obj_center(g.inst_badge_lbl);
+
+    /* Disk details card */
+    lv_obj_t *dcard = lv_obj_create(ltop);
+    lv_obj_remove_style_all(dcard);
+    lv_obj_add_style(dcard, &g.st_card_high, 0);
+    lv_obj_set_size(dcard, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(dcard, 14, 0);
+    lv_obj_set_flex_flow(dcard, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(dcard, 8, 0);
+
+    g.inst_src_lbl = lv_label_create(dcard);
+    lv_obj_add_style(g.inst_src_lbl, &g.st_body, 0);
+
+    g.inst_tgt_lbl = lv_label_create(dcard);
+    lv_obj_add_style(g.inst_tgt_lbl, &g.st_heading, 0);
+    lv_obj_set_width(g.inst_tgt_lbl, LV_PCT(100));
+    lv_label_set_long_mode(g.inst_tgt_lbl, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *dlay = lv_label_create(dcard);
+    lv_obj_add_style(dlay, &g.st_muted, 0);
+    lv_obj_set_width(dlay, LV_PCT(100));
+    lv_label_set_long_mode(dlay, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(dlay,
+        "Partisi otomatis: 128 MB FAT32 UEFI (GRUB2 IA32) + sisa kapasitas penuh ext4.\n"
+        "Profil Wi-Fi, konfigurasi Home Assistant, dan Tema Anda saat ini ikut disalin.");
+
+    /* Warning notice */
+    g.inst_warn_lbl = lv_label_create(ltop);
+    lv_obj_add_style(g.inst_warn_lbl, &g.st_body, 0);
+    lv_obj_set_width(g.inst_warn_lbl, LV_PCT(100));
+    lv_label_set_long_mode(g.inst_warn_lbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(g.inst_warn_lbl,
+        "PERINGATAN: Seluruh data dan sistem operasi lama (Windows) di eMMC internal akan dihapus permanen. Pastikan charger terpasang.");
+
+    /* Bottom action container */
+    lv_obj_t *lbot = lv_obj_create(left);
+    lv_obj_remove_style_all(lbot);
+    lv_obj_set_size(lbot, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(lbot, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(lbot, 10, 0);
+
+    g.inst_start_btn = make_btn(lbot, LV_SYMBOL_DOWNLOAD "  Install BochiX ke eMMC Internal",
+                                &g.st_btn_primary, 56, on_inst_open_confirm, NULL, NULL);
+    lv_obj_set_width(g.inst_start_btn, LV_PCT(100));
+
+    /* Safe inline 2-step confirmation box */
+    g.inst_confirm_box = lv_obj_create(lbot);
+    lv_obj_remove_style_all(g.inst_confirm_box);
+    lv_obj_add_style(g.inst_confirm_box, &g.st_card_high, 0);
+    lv_obj_set_size(g.inst_confirm_box, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(g.inst_confirm_box, 14, 0);
+    lv_obj_set_flex_flow(g.inst_confirm_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(g.inst_confirm_box, 12, 0);
+    lv_obj_add_flag(g.inst_confirm_box, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *clbl = lv_label_create(g.inst_confirm_box);
+    lv_obj_add_style(clbl, &g.st_heading, 0);
+    lv_obj_set_width(clbl, LV_PCT(100));
+    lv_label_set_long_mode(clbl, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(clbl, "Yakin hapus seluruh isi eMMC (/dev/mmcblk0) dan pasang BochiX sekarang?");
+
+    lv_obj_t *crow = lv_obj_create(g.inst_confirm_box);
+    lv_obj_remove_style_all(crow);
+    lv_obj_set_size(crow, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(crow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(crow, 10, 0);
+
+    lv_obj_t *cb_no = make_btn(crow, "Batal", &g.st_btn, 52, on_inst_cancel_confirm, NULL, NULL);
+    lv_obj_set_flex_grow(cb_no, 10);
+
+    g.inst_confirm_yes_btn = make_btn(crow, "Ya, Hapus & Install", &g.st_btn, 52, on_inst_confirm_yes, NULL, NULL);
+    lv_obj_set_flex_grow(g.inst_confirm_yes_btn, 14);
+
+    /* Post-install finish actions */
+    g.inst_done_box = lv_obj_create(lbot);
+    lv_obj_remove_style_all(g.inst_done_box);
+    lv_obj_set_size(g.inst_done_box, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(g.inst_done_box, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(g.inst_done_box, 10, 0);
+    lv_obj_add_flag(g.inst_done_box, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *b_off = make_btn(g.inst_done_box, LV_SYMBOL_POWER "  Matikan Tablet (Cabut USB lalu Nyalakan)",
+                               &g.st_btn_primary, 54, on_inst_poweroff, NULL, NULL);
+    lv_obj_set_width(b_off, LV_PCT(100));
+
+    lv_obj_t *b_reb = make_btn(g.inst_done_box, LV_SYMBOL_REFRESH "  Restart Sekarang",
+                               &g.st_btn, 48, on_inst_reboot, NULL, NULL);
+    lv_obj_set_width(b_reb, LV_PCT(100));
+
+    g.inst_retry_btn = make_btn(lbot, LV_SYMBOL_REFRESH "  Coba Lagi", &g.st_btn_primary, 52,
+                                on_inst_retry, NULL, NULL);
+    lv_obj_set_width(g.inst_retry_btn, LV_PCT(100));
+    lv_obj_add_flag(g.inst_retry_btn, LV_OBJ_FLAG_HIDDEN);
+
+    /* Right: Live Progress Bar & Real-Time Log */
+    lv_obj_t *right = lv_obj_create(tab);
+    lv_obj_remove_style_all(right);
+    lv_obj_add_style(right, &g.st_card, 0);
+    lv_obj_set_flex_grow(right, 1);
+    lv_obj_set_height(right, LV_PCT(100));
+    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(right, 12, 0);
+
+    lv_obj_t *rhdr = lv_obj_create(right);
+    lv_obj_remove_style_all(rhdr);
+    lv_obj_set_size(rhdr, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(rhdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(rhdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *rt = lv_label_create(rhdr);
+    lv_obj_add_style(rt, &g.st_title, 0);
+    lv_label_set_text(rt, "Progres Instalasi");
+
+    g.inst_pct_lbl = lv_label_create(rhdr);
+    lv_obj_add_style(g.inst_pct_lbl, &g.st_title, 0);
+    lv_label_set_text(g.inst_pct_lbl, "0%");
+
+    g.inst_bar = lv_bar_create(right);
+    lv_obj_set_size(g.inst_bar, LV_PCT(100), 22);
+    lv_bar_set_range(g.inst_bar, 0, 100);
+    lv_bar_set_value(g.inst_bar, 0, LV_ANIM_OFF);
+    lv_obj_set_style_radius(g.inst_bar, 11, LV_PART_MAIN);
+    lv_obj_set_style_radius(g.inst_bar, 11, LV_PART_INDICATOR);
+
+    g.inst_step_lbl = lv_label_create(right);
+    lv_obj_add_style(g.inst_step_lbl, &g.st_heading, 0);
+    lv_obj_set_width(g.inst_step_lbl, LV_PCT(100));
+    lv_label_set_long_mode(g.inst_step_lbl, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *log_wrap = lv_obj_create(right);
+    lv_obj_remove_style_all(log_wrap);
+    lv_obj_add_style(log_wrap, &g.st_card_high, 0);
+    lv_obj_set_width(log_wrap, LV_PCT(100));
+    lv_obj_set_flex_grow(log_wrap, 1);
+    lv_obj_set_style_pad_all(log_wrap, 14, 0);
+    lv_obj_set_scroll_dir(log_wrap, LV_DIR_VER);
+
+    g.inst_log_lbl = lv_label_create(log_wrap);
+    lv_obj_add_style(g.inst_log_lbl, &g.st_muted, 0);
+    lv_obj_set_width(g.inst_log_lbl, LV_PCT(100));
+    lv_label_set_long_mode(g.inst_log_lbl, LV_LABEL_LONG_WRAP);
+}
+
 static void build_catalog_modal(lv_obj_t *scr)
 {
     lv_obj_t *bg = lv_obj_create(scr);
@@ -4119,6 +4557,11 @@ int main(int argc, char **argv)
     }
 
     init_backlight();
+    emmc_inst_init();
+    emmc_inst_get_snapshot(&g.emmc_snap);
+    g.last_emmc_gen = g.emmc_snap.generation;
+    g.show_install_tab = !g.emmc_snap.booted_from_emmc;
+
     ntp_sync_init();
     wifi_mgr_init();
     ha_client_init();
@@ -4160,6 +4603,7 @@ int main(int argc, char **argv)
     build_tab_wifi(body);
     build_tab_tema(body);
     build_tab_sistem(body);
+    build_tab_install(body);
 
     build_catalog_modal(lv_layer_top());
     build_wifi_pw_modal(lv_layer_top());
@@ -4202,5 +4646,6 @@ int main(int argc, char **argv)
     ha_client_shutdown();
     wifi_mgr_shutdown();
     ntp_sync_shutdown();
+    emmc_inst_shutdown();
     return 0;
 }
