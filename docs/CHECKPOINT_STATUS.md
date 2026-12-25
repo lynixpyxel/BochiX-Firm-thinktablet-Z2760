@@ -1,7 +1,7 @@
 # CHECKPOINT: Status Perkembangan Sistem BochiX & Home Assistant
 
-**Tanggal Checkpoint:** 2026-12-26 00:46 WIB  
-**Status Keseluruhan:** Tablet **BochiX** sudah terinstal permanen di eMMC internal dan terhubung live ke **Home Assistant** di homelab; perangkat awal (Lampu Server WLED + Wake-on-LAN PC Utama + 4 Adegan Cepat + 1 Otomasi) sudah aktif dan terverifikasi.
+**Tanggal Checkpoint:** 2026-12-26 01:14 WIB  
+**Status Keseluruhan:** Tablet **BochiX** sudah terinstal permanen di eMMC internal dan terhubung live ke **Home Assistant** di homelab; **Lampu Server (WLED)**, **PC Utama (Wake-on-LAN + Shutdown + Sleep + Volume PC via HASS.Agent)**, **4 Adegan Cepat**, dan **Otomasi Jadwal Lampu Server** sudah aktif dan terverifikasi live.
 
 > **Keamanan:** Dokumen ini sengaja **tidak** menyimpan `ha_token`, kata sandi Wi-Fi, atau kata sandi Mosquitto MQTT agar aman untuk di-commit ke GitHub.
 
@@ -13,7 +13,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Lenovo ThinkPad Tablet 2 (3682)** | `bochix` (BochiX Smart Home OS, **boot eMMC internal**) | `192.168.18.20` | Web Config `:8080`, SSH `root@192.168.18.20` | **ONLINE & TERHUBUNG KE HA** |
 | **Homelab Server** | `lynix-homelab` (Debian 13 trixie, `x86_64`) | `192.168.18.180` | SSH key `lymn1x@192.168.18.180`, HA `:8123`, ESPHome `:6052`, Mosquitto MQTT `:1883` | **ONLINE** |
-| **PC Windows Utama** | NIC `Intel I219-V` (`MAC A8:A1:59:F4:B4:E1`) | `192.168.18.122` | Wake-on-LAN (`switch.pc_utama`), ping `OK` | **ONLINE (WoL aktif)** |
+| **PC Windows Utama** | NIC `Intel I219-V` (`MAC A8:A1:59:F4:B4:E1`), **HASS.Agent v2.2.1** | `192.168.18.122` | WoL + Shutdown (`switch.pc_utama`), Volume (`media_player.pc_utama`), Sleep (`script.sleep_pc`), Local API `:5115` | **ONLINE & AKTIF PENUH DI BOCHIX** |
 | **Lampu WLED (Lampu Server)** | WLED Controller | `192.168.18.50` | Terintegrasi native di Home Assistant (`light.wled`) | **ONLINE & AKTIF DI BOCHIX** |
 
 ---
@@ -45,7 +45,10 @@
 - `tuya_local` -> `v2026.12.0`
 
 ### C. Konfigurasi Aktif di Home Assistant
-- **`configuration.yaml`:** Mengaktifkan `wake_on_lan:` dan `switch.pc_utama` (`MAC A8:A1:59:F4:B4:E1`, `host: 192.168.18.122`, `broadcast_address: 192.168.18.255`).
+- **Integrasi Aktif:** `mqtt` (`127.0.0.1:1883`, user `bochix`), `hass_agent` (`pc_utama`, **mode MQTT Discovery** agar `media_player.pc_utama` aktif!), `wled` (`192.168.18.50`).
+- **`configuration.yaml`:** Mengaktifkan `wake_on_lan:` dan `switch.pc_utama` (`MAC A8:A1:59:F4:B4:E1`, `host: 192.168.18.122`, `broadcast_address: 192.168.18.255`) dengan `turn_off:` memanggil `button.press` -> `button.pc_utama_pc_shutdown`.
+- **`scripts.yaml`:**
+  - `script.sleep_pc` (**Sleep PC**): memanggil `button.press` -> `button.pc_utama_pc_sleep`.
 - **`automations.yaml`:**
   - `automation.jadwal_lampu_server` (**Jadwal Lampu Server**): otomatis nyalakan `light.wled` pukul `19:00:00` WIB dan matikan pukul `04:00:00` WIB (tombol manual `Jalankan` mengikuti jendela waktu saat ini).
 - **`scenes.yaml`:**
@@ -72,9 +75,11 @@
   2. **PC Utama** -> `switch.pc_utama` (`switch`, ruang `Workspace`, `square` -> `clover4`)
 - **Slider Aktif:**
   - `light_slider`: **Lampu Server** (`light.wled`) *(sementara sampai Lampu Bardi masuk HA)*
-  - `volume_slider`: **Volume PC** *(kosong, menunggu HASS.Agent)*
+  - `volume_slider`: **Volume PC** (`media_player.pc_utama`) *(terverifikasi live!)*
 - **Adegan Cepat (`scenes[]`):** `Kerja`, `Gaming`, `Tidur`, `Pergi`
-- **Otomasi (`automations[]`):** `Jadwal Lampu Server` (`automation.jadwal_lampu_server`)
+- **Otomasi (`automations[]`):**
+  1. `Jadwal Lampu Server` (`automation.jadwal_lampu_server`, 19:00-04:00 WIB)
+  2. `Sleep PC` (`script.sleep_pc`, ketuk `Jalankan` untuk menidurkan PC)
 - **Sensor PZEM (`power_sensor`):** Kosong, menunggu ESP32 + PZEM-004T di-flash.
 
 ---
@@ -84,11 +89,10 @@
 1. **[ ] Lampu Bardi (Tuya Local):**
    - Selesaikan pairing **Tuya Local** (Cloud-assisted QR via Smart Life / Tuya Smart, tutup paksa app HP saat deteksi IP lokal).
    - Tambahkan entity `light.<lampu_bardi>` ke BochiX (`devices[]` ruang `Kamar` + pindahkan `light_slider` ke Lampu Bardi) dan perluas 4 `scenes.yaml` (`Kerja`, `Gaming`, `Tidur`, `Pergi`).
-2. **[ ] Volume PC Windows & Shutdown/Sleep (HASS.Agent):**
-   - Aktifkan integrasi **MQTT** (`127.0.0.1:1883`) dan **HASS.Agent** di HA.
-   - Instal aplikasi **HASS.Agent** di PC Windows (`192.168.18.122`), aktifkan **Media Player** (`media_player.<nama_pc>`) dan opsional tombol Sleep/Shutdown.
-   - Mapping `media_player.<nama_pc>` ke `volume_slider` BochiX, dan hubungkan `turn_off:` pada `switch.pc_utama` di `configuration.yaml`.
-   - Verifikasi pengaturan Wake-on-LAN di BIOS (ErP Disabled, Wake on PCI-E Enabled) & Windows Device Manager (`Intel I219-V`).
+2. **[x] Volume PC Windows & Shutdown/Sleep (HASS.Agent) — SELESAI!**
+   - MQTT (`127.0.0.1:1883`, user `bochix`) & HASS.Agent v2.2.1 (MQTT Discovery) aktif; `media_player.pc_utama` live di slider **Volume PC** BochiX.
+   - `button.pc_utama_pc_shutdown` terhubung ke `turn_off` kartu **`PC Utama`** (WoL + Shutdown); `button.pc_utama_pc_sleep` terhubung ke `script.sleep_pc` di tab **Otomasi**.
+   - *(Opsional besok: pastikan BIOS ErP Disabled & Wake on PCI-E Enabled + kunci DHCP IP `192.168.18.122` untuk tes WoL dari kondisi mati total.)*
 3. **[ ] ESP32 (4 Relay + PZEM-004T v3 + DHT22/DHT11):**
    - Isi `secrets.yaml` di `http://192.168.18.180:6052`, kompilasi & flash `bochix-esp32-node.yaml` ke ESP32 via USB (`web.esphome.io`), lalu adopt di Home Assistant.
    - Mapping 4 relay ke `devices[]` (tentukan nama beban & ruang `Kamar` / `Workspace`) dan 4 entity PZEM ke `power_sensor` agar kurva **Penggunaan Daya (Watt)** & tab **Energi** aktif live.
