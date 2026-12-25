@@ -1,7 +1,7 @@
 # CHECKPOINT: Status Perkembangan Sistem BochiX & Home Assistant
 
-**Tanggal Checkpoint:** 2026-12-26 01:22 WIB  
-**Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) sudah diperbarui live dengan tab baru **`Server`** (**Kontrol PC Utama terpisah** + **monitoring 3 server homelab** via Prometheus -> Home Assistant). Metrik `192.168.18.180` (CPU, RAM, Disk, Suhu, Uptime) sudah tampil live!
+**Tanggal Checkpoint:** 2026-12-26 01:28 WIB  
+**Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) berjalan dengan tab **`Server`** (**Kontrol PC Utama terpisah** + **monitoring 3 server homelab** via Prometheus -> Home Assistant). Metrik **`Lynix Homelab` (`192.168.18.180`)** dan **`Ryo Yamada` (`192.168.18.10`)** sudah tampil LIVE, sedangkan **`Ikuyo` (`192.168.18.67`)** sudah terdaftar di Prometheus, HA, dan BochiX (tinggal pasang `prometheus-node-exporter`).
 
 > **Keamanan:** Dokumen ini sengaja **tidak** menyimpan `ha_token`, kata sandi Wi-Fi, atau kata sandi Mosquitto MQTT agar aman untuk di-commit ke GitHub.
 
@@ -13,7 +13,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Lenovo ThinkPad Tablet 2 (3682)** | `bochix` (BochiX Smart Home OS, **boot eMMC internal**) | `192.168.18.20` | Web Config `:8080`, SSH `root@192.168.18.20` | **ONLINE & TERHUBUNG KE HA** |
 | **Homelab Server 1** | `lynix-homelab` (Debian 13 trixie, `x86_64`) | `192.168.18.180` | SSH key `lymn1x@192.168.18.180`, HA `:8123`, ESPHome `:6052`, Mosquitto `:1883`, Prometheus `:9090`, `node_exporter :9100` | **ONLINE (Metrik LIVE di BochiX)** |
-| **Homelab Server 2** | Debian (Apache 2.4.68) | `192.168.18.10` | SSH `:22`, HTTP `:80`, target Prometheus `192.168.18.10:9100` siap | **ONLINE (tinggal pasang `prometheus-node-exporter`)** |
+| **Homelab Server 2** | `ryo-yamada` (Debian 13 trixie, `x86_64`) | `192.168.18.10` | SSH `:22`, HTTP `:80`, `node_exporter :9100` | **ONLINE (Metrik LIVE di BochiX)** |
+| **Homelab Server 3** | `Ikuyo` (`ikuyo@192.168.18.67`) | `192.168.18.67` | SSH `:22`, target Prometheus `192.168.18.67:9100` siap | **TERDAFTAR (tinggal pasang `prometheus-node-exporter`)** |
 | **PC Windows Utama** | NIC `Intel I219-V` (`MAC A8:A1:59:F4:B4:E1`), **HASS.Agent v2.2.1** | `192.168.18.122` | WoL + Shutdown (`switch.pc_utama`), Volume (`media_player.pc_utama`), Sleep (`script.sleep_pc`), Local API `:5115` | **ONLINE & AKTIF PENUH DI BOCHIX** |
 | **Lampu WLED (Lampu Server)** | WLED Controller | `192.168.18.50` | Terintegrasi native di Home Assistant (`light.wled`) | **ONLINE & AKTIF DI BOCHIX** |
 
@@ -78,8 +79,8 @@
   - **PC Utama:** `wol_entity: switch.pc_utama`, `sleep_entity: button.pc_utama_pc_sleep`, `shutdown_entity: button.pc_utama_pc_shutdown` (konfirmasi 2 langkah).
 - **Monitoring Server (`servers[]` di tab `Server`):**
   1. **Lynix Homelab (`192.168.18.180`):** `binary_sensor.srv_180_online`, `sensor.srv_180_{cpu,ram,disk,temp,uptime}` (**LIVE!**)
-  2. **Server 2 (`192.168.18.10`):** `binary_sensor.srv_10_online`, `sensor.srv_10_{cpu,ram,disk,temp,uptime}` (siap otomatis begitu `prometheus-node-exporter` dipasang di `.10`)
-  3. **Server 3:** slot siap pakai di `config.json`
+  2. **Ryo Yamada (`192.168.18.10`):** `binary_sensor.srv_10_online`, `sensor.srv_10_{cpu,ram,disk,temp,uptime}` (**LIVE!**)
+  3. **Ikuyo (`192.168.18.67`):** `binary_sensor.srv_67_online`, `sensor.srv_67_{cpu,ram,disk,temp,uptime}` (siap otomatis begitu `prometheus-node-exporter` dipasang di `.67`)
 - **Slider Aktif:**
   - `light_slider`: **Lampu Server** (`light.wled`) *(sementara sampai Lampu Bardi masuk HA)*
   - `volume_slider`: **Volume PC** (`media_player.pc_utama`) *(terverifikasi live!)*
@@ -104,8 +105,8 @@
    - Isi `secrets.yaml` di `http://192.168.18.180:6052`, kompilasi & flash `bochix-esp32-node.yaml` ke ESP32 via USB (`web.esphome.io`), lalu adopt di Home Assistant.
    - Mapping 4 relay ke `devices[]` (tentukan nama beban & ruang `Kamar` / `Workspace`) dan 4 entity PZEM ke `power_sensor` agar kurva **Penggunaan Daya (Watt)** & tab **Energi** aktif live.
    - Setelah DHT22/DHT11 dipasang di `GPIO4`, uncomment di YAML -> Install OTA -> tampilkan di tile **Sensor Utama** BochiX.
-4. **[ ] Aktifkan Metrik Server 2 (`192.168.18.10`) & Server 3:**
-   - Di server `192.168.18.10` (Debian), jalankan `sudo apt update && sudo apt install -y prometheus-node-exporter` (port `9100` sudah ditambahkan ke `prometheus.yml` & sensor `srv_10_*` sudah siap di HA -> otomatis tampil di BochiX!).
-   - Saat Server 3 sudah online, pasang `prometheus-node-exporter`, tambahkan ke `prometheus.yml` + `configuration.yaml` + `servers[2]` di `config.json`.
+4. **[ ] Aktifkan Metrik Server 3 (`ikuyo@192.168.18.67`):**
+   - Server 2 (**`Ryo Yamada`**, `192.168.18.10`) sudah **LIVE** (`CPU`, `RAM`, `Disk`, `Suhu`, `Uptime`).
+   - Untuk Server 3 (**`Ikuyo`**, `192.168.18.67`), jalankan `sudo apt update && sudo apt install -y prometheus-node-exporter` di `.67` -> target Prometheus `server_67`, sensor HA `srv_67_*`, dan kartu BochiX sudah siap sehingga langsung tampil otomatis!
 5. **[ ] Push GitHub:**
    - Jalankan `git push` di `e:\BochiX Firm` untuk menyinkronkan commit eMMC, UI Installer, dan Checkpoint ini ke GitHub (dan opsional unggah `images/tpt2-lvgl-usb.img` ke GitHub Releases).
