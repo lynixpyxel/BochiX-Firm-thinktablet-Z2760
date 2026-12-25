@@ -1,6 +1,6 @@
 # CHECKPOINT: Status Perkembangan Sistem BochiX & Home Assistant
 
-**Tanggal Checkpoint:** 2026-12-26 01:42 WIB  
+**Tanggal Checkpoint:** 2026-12-26 01:45 WIB (End-of-Session Checkpoint)  
 **Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) berjalan dengan tab **`Server`** yang proporsional: bagian atas dibagi 2 kartu (**Kontrol PC Utama + Slider Volume** & **Media Player PC** lengkap dengan judul lagu, artis, progress bar, `Prev`/`Play-Pause`/`Next`/`Mute`), dan bagian bawah menampilkan **3 kartu Server Homelab** kompak dengan grafik lingkaran `lv_arc` + kapasitas `terpakai/total GB` & `Sisa GB`. Ketiga server (**`Lynix Homelab` `.180`**, **`Ryo Yamada` `.10`**, **`Ikuyo` `.67`**) dan **PC Utama** sudah **ONLINE & LIVE**!
 
 > **Keamanan:** Dokumen ini sengaja **tidak** menyimpan `ha_token`, kata sandi Wi-Fi, atau kata sandi Mosquitto MQTT agar aman untuk di-commit ke GitHub.
@@ -22,7 +22,7 @@
 
 ## 2. Status Firmware BochiX (Repo `e:\BochiX Firm`)
 
-- **Commit terbaru sebelum checkpoint:** `0a62046` (`Add on-screen Install eMMC tab (hidden automatically once booted from eMMC)`)
+- **Commit kode terbaru:** `43af99a` (`Add PC Media Player card with transport controls and rebalance compact Server cards`)
 - **Image USB terbaru:** `images/tpt2-lvgl-usb.img` (~290 MB, SHA-256: `5071230B751C8122D59961421AE4528236675C7EA4383BED7E2C6A435531E44E`)
 - **Sudah selesai & terverifikasi di hardware ThinkPad Tablet 2 (3682):**
   - Linux 6.12.117 i686 + Clover Trail patches `0001` sampai `0007` (EHCI, SCU cold reset, GPIO `INT33B2`, I2C polling `INT33B1`, SDIO 1.8V `INT33BB`).
@@ -49,7 +49,9 @@
 
 ### C. Konfigurasi Aktif di Home Assistant
 - **Integrasi Aktif:** `mqtt` (`127.0.0.1:1883`, user `bochix`), `hass_agent` (`pc_utama`, **mode MQTT Discovery** agar `media_player.pc_utama` aktif!), `wled` (`192.168.18.50`).
-- **`configuration.yaml`:** Mengaktifkan `wake_on_lan:` dan `switch.pc_utama` (`MAC A8:A1:59:F4:B4:E1`, `host: 192.168.18.122`, `broadcast_address: 192.168.18.255`) dengan `turn_off:` memanggil `button.press` -> `button.pc_utama_pc_shutdown`.
+- **`configuration.yaml`:**
+  - `wake_on_lan:` + `switch.pc_utama` (`MAC A8:A1:59:F4:B4:E1`, `host: 192.168.18.122`, `broadcast_address: 192.168.18.255`) dengan `turn_off:` memanggil `button.press` -> `button.pc_utama_pc_shutdown`.
+  - `rest:` sensor Prometheus (`http://127.0.0.1:9090/api/v1/query`, memakai selector `{__name__=~"..."}`) untuk **3 server** (`srv_180_*`, `srv_10_*`, `srv_67_*`): `online`, `cpu`, `ram`, `ram_used`, `ram_total`, `disk`, `disk_used`, `disk_total`, `temp`, `uptime`.
 - **`scripts.yaml`:**
   - `script.sleep_pc` (**Sleep PC**): memanggil `button.press` -> `button.pc_utama_pc_sleep`.
 - **`automations.yaml`:**
