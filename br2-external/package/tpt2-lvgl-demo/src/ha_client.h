@@ -38,8 +38,16 @@ typedef struct {
     double cpu_pct;
     bool   has_ram;
     double ram_pct;
+    bool   has_ram_used;
+    double ram_used_gb;
+    bool   has_ram_total;
+    double ram_total_gb;
     bool   has_disk;
     double disk_pct;
+    bool   has_disk_used;
+    double disk_used_gb;
+    bool   has_disk_total;
+    double disk_total_gb;
     bool   has_temp;
     double temp_c;
     bool   has_uptime;

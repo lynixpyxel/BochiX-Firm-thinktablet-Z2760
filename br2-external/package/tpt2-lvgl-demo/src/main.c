@@ -208,12 +208,18 @@ typedef struct {
     lv_obj_t *card;
     lv_obj_t *badge;
     lv_obj_t *badge_lbl;
-    lv_obj_t *cpu_bar;
+    lv_obj_t *cpu_arc;
     lv_obj_t *cpu_lbl;
-    lv_obj_t *ram_bar;
+    lv_obj_t *cpu_cap_lbl;
+    lv_obj_t *cpu_sub_lbl;
+    lv_obj_t *ram_arc;
     lv_obj_t *ram_lbl;
-    lv_obj_t *disk_bar;
+    lv_obj_t *ram_cap_lbl;
+    lv_obj_t *ram_free_lbl;
+    lv_obj_t *disk_arc;
     lv_obj_t *disk_lbl;
+    lv_obj_t *disk_cap_lbl;
+    lv_obj_t *disk_free_lbl;
     lv_obj_t *temp_lbl;
     lv_obj_t *uptime_lbl;
 } srv_card_ui_t;
@@ -1452,11 +1458,11 @@ static void apply_theme(void)
         lv_obj_set_style_text_color(g.pc_confirm_yes_btn, lv_color_hex(sf->danger_fg), 0);
     }
     for (int i = 0; i < g.srv_ui_count; i++) {
-        lv_obj_t *bars[3] = { g.srv_cards[i].cpu_bar, g.srv_cards[i].ram_bar, g.srv_cards[i].disk_bar };
+        lv_obj_t *arcs[3] = { g.srv_cards[i].cpu_arc, g.srv_cards[i].ram_arc, g.srv_cards[i].disk_arc };
         for (int b = 0; b < 3; b++) {
-            if (!bars[b]) continue;
-            lv_obj_set_style_bg_color(bars[b], lv_color_hex(sf->surface_highest), LV_PART_MAIN);
-            lv_obj_set_style_bg_color(bars[b], lv_color_hex(sd->primary), LV_PART_INDICATOR);
+            if (!arcs[b]) continue;
+            lv_obj_set_style_arc_color(arcs[b], lv_color_hex(sf->surface_highest), LV_PART_MAIN);
+            lv_obj_set_style_arc_color(arcs[b], lv_color_hex(sd->primary), LV_PART_INDICATOR);
         }
     }
 
@@ -2717,43 +2723,81 @@ static void rebuild_dynamic_ui(void)
                 lv_label_set_text(bl, "Siaga");
                 lv_obj_center(bl);
 
-                /* 3 Metric Bars: CPU, RAM, Disk */
-                lv_obj_t *mcol = lv_obj_create(card);
-                lv_obj_remove_style_all(mcol);
-                lv_obj_set_size(mcol, LV_PCT(100), LV_SIZE_CONTENT);
-                lv_obj_set_flex_flow(mcol, LV_FLEX_FLOW_COLUMN);
-                lv_obj_set_style_pad_row(mcol, 14, 0);
+                /* 3 Circular Gauges: CPU, RAM (used/total + sisa), Disk (used/total + sisa) */
+                lv_obj_t *mrow = lv_obj_create(card);
+                lv_obj_remove_style_all(mrow);
+                lv_obj_set_size(mrow, LV_PCT(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(mrow, LV_FLEX_FLOW_ROW);
+                lv_obj_set_flex_align(mrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+                lv_obj_set_style_pad_column(mrow, 8, 0);
+
+                int32_t ring_sz = (c->server_count >= 4) ? 84 : 108;
+                int32_t arc_w = (c->server_count >= 4) ? 8 : 10;
+                const lv_font_t *pct_font = (c->server_count >= 4) ? &lv_font_montserrat_16 : &lv_font_montserrat_20;
 
                 const char *mlbls[3] = { "CPU", "RAM", "Disk" };
-                lv_obj_t **bar_ptrs[3] = { &ui->cpu_bar, &ui->ram_bar, &ui->disk_bar };
+                lv_obj_t **arc_ptrs[3] = { &ui->cpu_arc, &ui->ram_arc, &ui->disk_arc };
                 lv_obj_t **val_ptrs[3] = { &ui->cpu_lbl, &ui->ram_lbl, &ui->disk_lbl };
+                lv_obj_t **cap_ptrs[3] = { &ui->cpu_cap_lbl, &ui->ram_cap_lbl, &ui->disk_cap_lbl };
+                lv_obj_t **sub_ptrs[3] = { &ui->cpu_sub_lbl, &ui->ram_free_lbl, &ui->disk_free_lbl };
+
                 for (int m = 0; m < 3; m++) {
-                    lv_obj_t *mb = lv_obj_create(mcol);
-                    lv_obj_remove_style_all(mb);
-                    lv_obj_set_size(mb, LV_PCT(100), LV_SIZE_CONTENT);
-                    lv_obj_set_flex_flow(mb, LV_FLEX_FLOW_COLUMN);
-                    lv_obj_set_style_pad_row(mb, 6, 0);
+                    lv_obj_t *mc = lv_obj_create(mrow);
+                    lv_obj_remove_style_all(mc);
+                    lv_obj_set_flex_grow(mc, 1);
+                    lv_obj_set_height(mc, LV_SIZE_CONTENT);
+                    lv_obj_set_flex_flow(mc, LV_FLEX_FLOW_COLUMN);
+                    lv_obj_set_flex_align(mc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+                    lv_obj_set_style_pad_row(mc, 4, 0);
 
-                    lv_obj_t *mr = lv_obj_create(mb);
-                    lv_obj_remove_style_all(mr);
-                    lv_obj_set_size(mr, LV_PCT(100), LV_SIZE_CONTENT);
-                    lv_obj_set_flex_flow(mr, LV_FLEX_FLOW_ROW);
-                    lv_obj_set_flex_align(mr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+                    lv_obj_t *rbox = lv_obj_create(mc);
+                    lv_obj_remove_style_all(rbox);
+                    lv_obj_set_size(rbox, ring_sz, ring_sz);
 
-                    lv_obj_t *l = lv_label_create(mr);
-                    lv_obj_add_style(l, &g.st_body, 0);
-                    lv_label_set_text(l, mlbls[m]);
+                    lv_obj_t *arc = lv_arc_create(rbox);
+                    lv_obj_set_size(arc, ring_sz, ring_sz);
+                    lv_obj_center(arc);
+                    lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, 0);
+                    lv_obj_set_style_border_width(arc, 0, 0);
+                    lv_obj_set_style_pad_all(arc, 0, 0);
+                    lv_arc_set_rotation(arc, 270);
+                    lv_arc_set_bg_angles(arc, 0, 360);
+                    lv_arc_set_range(arc, 0, 100);
+                    lv_arc_set_value(arc, 0);
+                    lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
+                    lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
+                    lv_obj_set_style_arc_width(arc, arc_w, LV_PART_MAIN);
+                    lv_obj_set_style_arc_width(arc, arc_w, LV_PART_INDICATOR);
+                    lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
+                    lv_obj_set_style_arc_color(arc, lv_color_hex(thm()->surface_highest), LV_PART_MAIN);
+                    lv_obj_set_style_arc_color(arc, lv_color_hex(seed()->primary), LV_PART_INDICATOR);
+                    *arc_ptrs[m] = arc;
 
-                    *val_ptrs[m] = lv_label_create(mr);
+                    lv_obj_t *center_col = lv_obj_create(rbox);
+                    lv_obj_remove_style_all(center_col);
+                    lv_obj_set_size(center_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+                    lv_obj_set_flex_flow(center_col, LV_FLEX_FLOW_COLUMN);
+                    lv_obj_set_flex_align(center_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+                    lv_obj_set_style_pad_row(center_col, 1, 0);
+                    lv_obj_center(center_col);
+
+                    *val_ptrs[m] = lv_label_create(center_col);
                     lv_obj_add_style(*val_ptrs[m], &g.st_heading, 0);
+                    lv_obj_set_style_text_font(*val_ptrs[m], pct_font, 0);
                     lv_label_set_text(*val_ptrs[m], "-");
 
-                    *bar_ptrs[m] = lv_bar_create(mb);
-                    lv_obj_set_size(*bar_ptrs[m], LV_PCT(100), 16);
-                    lv_bar_set_range(*bar_ptrs[m], 0, 100);
-                    lv_bar_set_value(*bar_ptrs[m], 0, LV_ANIM_OFF);
-                    lv_obj_set_style_radius(*bar_ptrs[m], 8, LV_PART_MAIN);
-                    lv_obj_set_style_radius(*bar_ptrs[m], 8, LV_PART_INDICATOR);
+                    lv_obj_t *tl = lv_label_create(center_col);
+                    lv_obj_add_style(tl, &g.st_muted, 0);
+                    lv_label_set_text(tl, mlbls[m]);
+
+                    *cap_ptrs[m] = lv_label_create(mc);
+                    lv_obj_add_style(*cap_ptrs[m], &g.st_body, 0);
+                    lv_obj_set_style_pad_top(*cap_ptrs[m], 4, 0);
+                    lv_label_set_text(*cap_ptrs[m], (m == 0) ? "-" : "-/- GB");
+
+                    *sub_ptrs[m] = lv_label_create(mc);
+                    lv_obj_add_style(*sub_ptrs[m], &g.st_muted, 0);
+                    lv_label_set_text(*sub_ptrs[m], "Menunggu");
                 }
 
                 /* Bottom Strip: Suhu & Uptime */
@@ -3465,36 +3509,78 @@ static void refresh_server_tab(void)
             int32_t v = (int32_t)lround(ss->cpu_pct);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
-            lv_bar_set_value(ui->cpu_bar, v, LV_ANIM_OFF);
-            snprintf(buf, sizeof(buf), "%.1f%%", ss->cpu_pct);
+            lv_arc_set_value(ui->cpu_arc, v);
+            lv_obj_set_style_arc_color(ui->cpu_arc,
+                lv_color_hex(v >= 85 ? sf->danger_bg : sd->primary), LV_PART_INDICATOR);
+            snprintf(buf, sizeof(buf), "%d%%", (int)v);
             lv_label_set_text(ui->cpu_lbl, buf);
+            lv_label_set_text(ui->cpu_cap_lbl, (v >= 85) ? "Tinggi" : (v >= 60 ? "Sibuk" : "Normal"));
+            snprintf(buf, sizeof(buf), "%.1f%% beban", ss->cpu_pct);
+            lv_label_set_text(ui->cpu_sub_lbl, buf);
         } else {
-            lv_bar_set_value(ui->cpu_bar, 0, LV_ANIM_OFF);
+            lv_arc_set_value(ui->cpu_arc, 0);
+            lv_obj_set_style_arc_color(ui->cpu_arc, lv_color_hex(sd->primary), LV_PART_INDICATOR);
             lv_label_set_text(ui->cpu_lbl, "-");
+            lv_label_set_text(ui->cpu_cap_lbl, has_any && !srv_on ? "Offline" : "-");
+            lv_label_set_text(ui->cpu_sub_lbl, has_any && !srv_on ? "Tidak aktif" : "Menunggu");
         }
 
         if (ss->has_ram) {
             int32_t v = (int32_t)lround(ss->ram_pct);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
-            lv_bar_set_value(ui->ram_bar, v, LV_ANIM_OFF);
-            snprintf(buf, sizeof(buf), "%.1f%%", ss->ram_pct);
+            lv_arc_set_value(ui->ram_arc, v);
+            lv_obj_set_style_arc_color(ui->ram_arc,
+                lv_color_hex(v >= 85 ? sf->danger_bg : sd->primary), LV_PART_INDICATOR);
+            snprintf(buf, sizeof(buf), "%d%%", (int)v);
             lv_label_set_text(ui->ram_lbl, buf);
         } else {
-            lv_bar_set_value(ui->ram_bar, 0, LV_ANIM_OFF);
+            lv_arc_set_value(ui->ram_arc, 0);
+            lv_obj_set_style_arc_color(ui->ram_arc, lv_color_hex(sd->primary), LV_PART_INDICATOR);
             lv_label_set_text(ui->ram_lbl, "-");
+        }
+        if (ss->has_ram_used && ss->has_ram_total && ss->ram_total_gb > 0.0) {
+            double rem = ss->ram_total_gb - ss->ram_used_gb;
+            if (rem < 0.0) rem = 0.0;
+            snprintf(buf, sizeof(buf), "%.1f/%.1f GB", ss->ram_used_gb, ss->ram_total_gb);
+            lv_label_set_text(ui->ram_cap_lbl, buf);
+            snprintf(buf, sizeof(buf), "Sisa %.1f GB", rem);
+            lv_label_set_text(ui->ram_free_lbl, buf);
+        } else {
+            lv_label_set_text(ui->ram_cap_lbl, "-/- GB");
+            lv_label_set_text(ui->ram_free_lbl, has_any && !srv_on ? "Offline" : "Menunggu");
         }
 
         if (ss->has_disk) {
             int32_t v = (int32_t)lround(ss->disk_pct);
             if (v < 0) v = 0;
             if (v > 100) v = 100;
-            lv_bar_set_value(ui->disk_bar, v, LV_ANIM_OFF);
-            snprintf(buf, sizeof(buf), "%.1f%%", ss->disk_pct);
+            lv_arc_set_value(ui->disk_arc, v);
+            lv_obj_set_style_arc_color(ui->disk_arc,
+                lv_color_hex(v >= 85 ? sf->danger_bg : sd->primary), LV_PART_INDICATOR);
+            snprintf(buf, sizeof(buf), "%d%%", (int)v);
             lv_label_set_text(ui->disk_lbl, buf);
         } else {
-            lv_bar_set_value(ui->disk_bar, 0, LV_ANIM_OFF);
+            lv_arc_set_value(ui->disk_arc, 0);
+            lv_obj_set_style_arc_color(ui->disk_arc, lv_color_hex(sd->primary), LV_PART_INDICATOR);
             lv_label_set_text(ui->disk_lbl, "-");
+        }
+        if (ss->has_disk_used && ss->has_disk_total && ss->disk_total_gb > 0.0) {
+            double rem = ss->disk_total_gb - ss->disk_used_gb;
+            if (rem < 0.0) rem = 0.0;
+            if (ss->disk_total_gb >= 10.0)
+                snprintf(buf, sizeof(buf), "%.0f/%.0f GB", ss->disk_used_gb, ss->disk_total_gb);
+            else
+                snprintf(buf, sizeof(buf), "%.1f/%.1f GB", ss->disk_used_gb, ss->disk_total_gb);
+            lv_label_set_text(ui->disk_cap_lbl, buf);
+            if (rem >= 10.0)
+                snprintf(buf, sizeof(buf), "Sisa %.0f GB", rem);
+            else
+                snprintf(buf, sizeof(buf), "Sisa %.1f GB", rem);
+            lv_label_set_text(ui->disk_free_lbl, buf);
+        } else {
+            lv_label_set_text(ui->disk_cap_lbl, "-/- GB");
+            lv_label_set_text(ui->disk_free_lbl, has_any && !srv_on ? "Offline" : "Menunggu");
         }
 
         if (ss->has_temp) {

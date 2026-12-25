@@ -206,7 +206,11 @@ static bool parse_config_into(const mj_val_t *root, bochix_config_t *cfg)
             snprintf(sv->status_entity, sizeof(sv->status_entity), "%s", mj_str(it, "status_entity", ""));
             snprintf(sv->cpu_entity, sizeof(sv->cpu_entity), "%s", mj_str(it, "cpu_entity", ""));
             snprintf(sv->ram_entity, sizeof(sv->ram_entity), "%s", mj_str(it, "ram_entity", ""));
+            snprintf(sv->ram_used_entity, sizeof(sv->ram_used_entity), "%s", mj_str(it, "ram_used_entity", ""));
+            snprintf(sv->ram_total_entity, sizeof(sv->ram_total_entity), "%s", mj_str(it, "ram_total_entity", ""));
             snprintf(sv->disk_entity, sizeof(sv->disk_entity), "%s", mj_str(it, "disk_entity", ""));
+            snprintf(sv->disk_used_entity, sizeof(sv->disk_used_entity), "%s", mj_str(it, "disk_used_entity", ""));
+            snprintf(sv->disk_total_entity, sizeof(sv->disk_total_entity), "%s", mj_str(it, "disk_total_entity", ""));
             snprintf(sv->temp_entity, sizeof(sv->temp_entity), "%s", mj_str(it, "temp_entity", ""));
             snprintf(sv->uptime_entity, sizeof(sv->uptime_entity), "%s", mj_str(it, "uptime_entity", ""));
         }

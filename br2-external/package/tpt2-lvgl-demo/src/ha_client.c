@@ -328,9 +328,25 @@ static void poll_ha_states(const bochix_config_t *cfg)
                 if (is_valid_ha_num(stt, &nv)) { ss->has_ram = true; ss->ram_pct = nv; }
                 else { ss->has_ram = false; }
             }
+            if (sc->ram_used_entity[0] && strcmp(eid, sc->ram_used_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_ram_used = true; ss->ram_used_gb = nv; }
+                else { ss->has_ram_used = false; }
+            }
+            if (sc->ram_total_entity[0] && strcmp(eid, sc->ram_total_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_ram_total = true; ss->ram_total_gb = nv; }
+                else { ss->has_ram_total = false; }
+            }
             if (sc->disk_entity[0] && strcmp(eid, sc->disk_entity) == 0) {
                 if (is_valid_ha_num(stt, &nv)) { ss->has_disk = true; ss->disk_pct = nv; }
                 else { ss->has_disk = false; }
+            }
+            if (sc->disk_used_entity[0] && strcmp(eid, sc->disk_used_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_disk_used = true; ss->disk_used_gb = nv; }
+                else { ss->has_disk_used = false; }
+            }
+            if (sc->disk_total_entity[0] && strcmp(eid, sc->disk_total_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_disk_total = true; ss->disk_total_gb = nv; }
+                else { ss->has_disk_total = false; }
             }
             if (sc->temp_entity[0] && strcmp(eid, sc->temp_entity) == 0) {
                 if (is_valid_ha_num(stt, &nv)) { ss->has_temp = true; ss->temp_c = nv; }

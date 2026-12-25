@@ -66,7 +66,11 @@ typedef struct {
     char status_entity[96];
     char cpu_entity[96];
     char ram_entity[96];
+    char ram_used_entity[96];
+    char ram_total_entity[96];
     char disk_entity[96];
+    char disk_used_entity[96];
+    char disk_total_entity[96];
     char temp_entity[96];
     char uptime_entity[96];
 } bx_server_cfg_t;
