@@ -3,7 +3,7 @@
 Dokumen ini adalah titik masuk utama bagi AI agent yang membantu mengembangkan firmware **BochiX Smart Home OS** atau membantu pengguna menghubungkan tablet **BochiX** ke **Home Assistant** dan perangkat IoT rumah.
 
 ## Aturan Keamanan Wajib
-1. **Jangan pernah mengaktifkan `CONFIG_MMC_BLOCK`** di kernel config (`br2-external/board/thinkpad-tablet2/linux.config.fragment`) tanpa persetujuan eksplisit pengguna. Tablet ini boot dari USB flash drive; membiarkan `CONFIG_MMC_BLOCK` nonaktif memastikan eMMC internal (`SanDisk SEM64G`) tidak tersentuh.
+1. **Jangan pernah menulis ke eMMC internal (`/dev/mmcblk0`) secara otomatis** tanpa perintah eksplisit pengguna. `CONFIG_MMC_BLOCK=y` sudah diaktifkan atas persetujuan eksplisit pengguna untuk instalasi permanen lewat skrip interaktif `/usr/sbin/bochix-install-emmc` (yang mewajibkan konfirmasi `YA-INSTALL-EMMC`).
 2. **Jangan pernah commit rahasia** ke Git (`ha_token` Home Assistant, kata sandi Wi-Fi nyata, atau file backup `/etc/wpa_supplicant.conf` dari tablet).
 3. **Jangan commit file image besar** (`images/*.img`, `output/`, `buildroot-*/`) karena melebihi batas 100 MB GitHub.
 

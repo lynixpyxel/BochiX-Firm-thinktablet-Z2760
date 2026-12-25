@@ -1,0 +1,256 @@
+#!/bin/sh
+# BochiX Smart Home OS - Safe Internal eMMC Installer for Lenovo ThinkPad Tablet 2 (3682)
+#
+# Installs the currently booted USB BochiX system onto internal eMMC (/dev/mmcblk0)
+# with a clean GPT table, 128 MB FAT32 EFI System Partition (both /EFI/BOOT/bootia32.efi
+# and /EFI/Microsoft/Boot/bootmgfw.efi for 32-bit Lenovo UEFI compatibility), and an
+# expanded ext4 root partition using the full capacity of the eMMC (~58 GB).
+#
+# Preserves your live /etc/wpa_supplicant.conf, /etc/bochix/config.json, and prefs.json!
+set -eu
+
+TARGET_DISK="/dev/mmcblk0"
+AUTO_YES=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --yes) AUTO_YES=1 ;;
+        --target=*) TARGET_DISK="${arg#--target=}" ;;
+        -h|--help)
+            echo "Penggunaan: bochix-install-emmc [--yes] [--target=/dev/mmcblk0]"
+            echo "Menginstal BochiX dari USB yang sedang berjalan ke eMMC internal ThinkPad Tablet 2."
+            exit 0
+            ;;
+        *)
+            echo "ERROR: Argumen tidak dikenal: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "ERROR: Jalankan sebagai root." >&2
+    exit 1
+fi
+
+for cmd in findmnt blkid lsblk sfdisk wipefs uuidgen mkfs.vfat mkfs.ext4 mount umount cp sync; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "ERROR: Utilitas wajib '$cmd' tidak ditemukan." >&2
+        exit 1
+    fi
+done
+
+ROOT_SRC="$(findmnt -n -o SOURCE / 2>/dev/null || true)"
+if [ -z "$ROOT_SRC" ]; then
+    echo "ERROR: Gagal mendeteksi perangkat root (/)." >&2
+    exit 1
+fi
+
+case "$ROOT_SRC" in
+    "${TARGET_DISK}"*)
+        echo "BochiX SUDAH berjalan dari eMMC internal ($ROOT_SRC)."
+        echo "Tidak perlu menginstal ulang dari perangkat yang sama."
+        exit 0
+        ;;
+esac
+
+if [ ! -b "$TARGET_DISK" ]; then
+    echo "ERROR: Perangkat eMMC $TARGET_DISK tidak ditemukan." >&2
+    echo "Periksa dengan: lsblk dan dmesg | grep -i mmc" >&2
+    exit 1
+fi
+
+DISK_BASE="$(basename "$TARGET_DISK")"
+DISK_MODEL="$(cat "/sys/block/${DISK_BASE}/device/name" 2>/dev/null || echo "eMMC")"
+DISK_SIZE="$(lsblk -dn -o SIZE "$TARGET_DISK" 2>/dev/null || echo "?")"
+
+# Find the currently booted USB EFI System Partition containing /bzImage & /EFI/BOOT/bootia32.efi
+SRC_ESP_DEV=""
+ROOT_DISK_BASE="$(echo "$ROOT_SRC" | sed -E 's/p?[0-9]+$//')"
+for cand in "${ROOT_DISK_BASE}1" "${ROOT_DISK_BASE}p1" $(blkid -L TPT2BOOT 2>/dev/null || true); do
+    if [ -n "$cand" ] && [ -b "$cand" ] && [ "$cand" != "$ROOT_SRC" ]; then
+        SRC_ESP_DEV="$cand"
+        break
+    fi
+done
+
+if [ -z "$SRC_ESP_DEV" ]; then
+    echo "ERROR: Partisi boot USB (TPT2BOOT / bzImage) tidak ditemukan." >&2
+    exit 1
+fi
+
+MNT_SRC_ESP="/tmp/bochix-src-esp"
+MNT_SRC_ROOT="/tmp/bochix-src-root"
+MNT_DST_ESP="/tmp/bochix-dst-esp"
+MNT_DST_ROOT="/tmp/bochix-dst-root"
+
+cleanup() {
+    sync 2>/dev/null || true
+    umount "$MNT_DST_ROOT" 2>/dev/null || true
+    umount "$MNT_DST_ESP" 2>/dev/null || true
+    umount "$MNT_SRC_ROOT" 2>/dev/null || true
+    umount "$MNT_SRC_ESP" 2>/dev/null || true
+    rmdir "$MNT_DST_ROOT" "$MNT_DST_ESP" "$MNT_SRC_ROOT" "$MNT_SRC_ESP" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+mkdir -p "$MNT_SRC_ESP" "$MNT_SRC_ROOT" "$MNT_DST_ESP" "$MNT_DST_ROOT"
+
+mount -o ro "$SRC_ESP_DEV" "$MNT_SRC_ESP"
+if [ ! -f "$MNT_SRC_ESP/bzImage" ] || [ ! -f "$MNT_SRC_ESP/EFI/BOOT/bootia32.efi" ]; then
+    echo "ERROR: $SRC_ESP_DEV tidak berisi /bzImage dan /EFI/BOOT/bootia32.efi." >&2
+    exit 1
+fi
+
+echo "================================================================"
+echo "  INSTALLER eMMC INTERNAL - BochiX Smart Home OS (ThinkPad 3682)"
+echo "================================================================"
+echo "  Root USB saat ini : $ROOT_SRC"
+echo "  Boot USB saat ini : $SRC_ESP_DEV"
+echo "  Target eMMC       : $TARGET_DISK ($DISK_MODEL, $DISK_SIZE)"
+echo "----------------------------------------------------------------"
+echo "  PERINGATAN KERAS:"
+echo "  SEMUA DATA & WINDOWS DI $TARGET_DISK AKAN DIHAPUS PERMANEN!"
+echo "  Konfigurasi Wi-Fi, BochiX config.json, & tema saat ini akan"
+echo "  ikut disalin ke eMMC."
+echo "================================================================"
+
+if [ "$AUTO_YES" -ne 1 ]; then
+    printf "Ketik persis 'YA-INSTALL-EMMC' untuk melanjutkan: "
+    read -r CONFIRM
+    if [ "$CONFIRM" != "YA-INSTALL-EMMC" ]; then
+        echo "Dibatalkan oleh pengguna. eMMC tidak disentuh."
+        exit 1
+    fi
+fi
+
+echo ""
+echo "[1/6] Melepas partisi lama di $TARGET_DISK (jika ada)..."
+for p in "${TARGET_DISK}"p* "${TARGET_DISK}"[0-9]*; do
+    if [ -b "$p" ]; then
+        umount "$p" 2>/dev/null || true
+    fi
+done
+
+echo "[2/6] Membuat tabel partisi GPT baru (128 MB ESP + sisa penuh untuk rootfs)..."
+wipefs -a "$TARGET_DISK" >/dev/null 2>&1 || true
+ROOT_PARTUUID="$(uuidgen)"
+sfdisk --wipe always --wipe-partitions always "$TARGET_DISK" <<EOF
+label: gpt
+unit: sectors
+
+1 : size=128M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="BOCHIX-ESP"
+2 : type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=${ROOT_PARTUUID}, name="BOCHIX-ROOT"
+EOF
+
+blockdev --rereadpt "$TARGET_DISK" 2>/dev/null || true
+sleep 2
+
+case "$TARGET_DISK" in
+    *mmcblk*|*nvme*)
+        DST_ESP="${TARGET_DISK}p1"
+        DST_ROOT="${TARGET_DISK}p2"
+        ;;
+    *)
+        DST_ESP="${TARGET_DISK}1"
+        DST_ROOT="${TARGET_DISK}2"
+        ;;
+esac
+
+WAIT=0
+while [ ! -b "$DST_ESP" ] || [ ! -b "$DST_ROOT" ]; do
+    sleep 1
+    WAIT=$((WAIT + 1))
+    if [ "$WAIT" -ge 10 ]; then
+        echo "ERROR: Partisi $DST_ESP / $DST_ROOT tidak muncul setelah partisi." >&2
+        exit 1
+    fi
+done
+
+echo "[3/6] Memformat $DST_ESP (FAT32) dan $DST_ROOT (ext4)..."
+mkfs.vfat -F 32 -n BOCHIXESP "$DST_ESP" >/dev/null
+mkfs.ext4 -F -q -L bochix-root "$DST_ROOT"
+
+ESP_UUID="$(blkid -s UUID -o value "$DST_ESP")"
+REAL_PARTUUID="$(blkid -s PARTUUID -o value "$DST_ROOT")"
+if [ -z "$ESP_UUID" ] || [ -z "$REAL_PARTUUID" ]; then
+    echo "ERROR: Gagal membaca UUID/PARTUUID partisi eMMC." >&2
+    exit 1
+fi
+
+echo "[4/6] Memasang kernel Linux & 32-bit UEFI GRUB2 ke $DST_ESP..."
+mount "$DST_ESP" "$MNT_DST_ESP"
+mkdir -p "$MNT_DST_ESP/EFI/BOOT" "$MNT_DST_ESP/EFI/Microsoft/Boot"
+cp -f "$MNT_SRC_ESP/bzImage" "$MNT_DST_ESP/bzImage"
+cp -f "$MNT_SRC_ESP/EFI/BOOT/bootia32.efi" "$MNT_DST_ESP/EFI/BOOT/bootia32.efi"
+# Also install at Windows Boot Manager fallback path for Lenovo 3682 UEFI NVRAM compatibility
+cp -f "$MNT_SRC_ESP/EFI/BOOT/bootia32.efi" "$MNT_DST_ESP/EFI/Microsoft/Boot/bootmgfw.efi"
+
+cat > "$MNT_DST_ESP/EFI/BOOT/grub.cfg" <<EOF
+insmod all_video
+insmod efi_gop
+insmod efi_uga
+insmod part_gpt
+insmod fat
+insmod search_fs_uuid
+insmod search_fs_file
+
+search --no-floppy --set=root --fs-uuid ${ESP_UUID}
+set gfxpayload=keep
+export gfxpayload
+
+set default=0
+set timeout=3
+
+menuentry "BochiX Smart Home OS (eMMC - idle=poll, safe)" {
+    set gfxpayload=keep
+    echo "Loading BochiX Smart Home OS from eMMC..."
+    linux /bzImage root=PARTUUID=${REAL_PARTUUID} rootfstype=ext4 rootwait rw console=tty0 noefi idle=poll button.lid_init_state=open loglevel=4
+}
+
+menuentry "BochiX Smart Home OS (eMMC - C1 idle, cooler)" {
+    set gfxpayload=keep
+    echo "Loading BochiX Smart Home OS from eMMC (C1)..."
+    linux /bzImage root=PARTUUID=${REAL_PARTUUID} rootfstype=ext4 rootwait rw console=tty0 noefi processor.max_cstate=1 intel_idle.max_cstate=1 button.lid_init_state=open loglevel=4
+}
+
+menuentry "BochiX (eMMC) - Debug Shell Only" {
+    set gfxpayload=keep
+    echo "Loading BochiX Debug Shell (tty2)..."
+    linux /bzImage root=PARTUUID=${REAL_PARTUUID} rootfstype=ext4 rootwait rw console=tty0 noefi idle=poll button.lid_init_state=open loglevel=7 tpt2.shell=1
+}
+EOF
+cp -f "$MNT_DST_ESP/EFI/BOOT/grub.cfg" "$MNT_DST_ESP/EFI/Microsoft/Boot/grub.cfg"
+
+echo "[5/6] Menyalin sistem rootfs BochiX ke $DST_ROOT (mohon tunggu ~15-30 detik)..."
+mount --bind / "$MNT_SRC_ROOT"
+mount "$DST_ROOT" "$MNT_DST_ROOT"
+cp -a "$MNT_SRC_ROOT/." "$MNT_DST_ROOT/"
+mkdir -p \
+    "$MNT_DST_ROOT/proc" \
+    "$MNT_DST_ROOT/sys" \
+    "$MNT_DST_ROOT/dev" \
+    "$MNT_DST_ROOT/tmp" \
+    "$MNT_DST_ROOT/run" \
+    "$MNT_DST_ROOT/mnt"
+chmod 1777 "$MNT_DST_ROOT/tmp"
+
+echo "[6/6] Menyinkronkan disk & verifikasi filesystem..."
+sync
+umount "$MNT_DST_ROOT"
+umount "$MNT_DST_ESP"
+umount "$MNT_SRC_ROOT"
+umount "$MNT_SRC_ESP"
+e2fsck -p "$DST_ROOT" >/dev/null 2>&1 || true
+
+echo ""
+echo "================================================================"
+echo "  INSTALASI eMMC SELESAI!"
+echo "================================================================"
+echo "  ESP  : $DST_ESP (UUID=$ESP_UUID)"
+echo "  Root : $DST_ROOT (PARTUUID=$REAL_PARTUUID)"
+echo "  Langkah selanjutnya:"
+echo "    1. Jalankan: poweroff (atau pilih Menu Daya -> Matikan)"
+echo "    2. CABUT flashdisk USB dari tablet"
+echo "    3. Nyalakan tablet - BochiX langsung boot dari eMMC internal!"
+echo "================================================================"

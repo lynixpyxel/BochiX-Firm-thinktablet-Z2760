@@ -387,6 +387,7 @@ static struct {
     lv_obj_t *sys_up_lbl;
     lv_obj_t *sys_ntp_lbl;
     lv_obj_t *sys_mem_lbl;
+    lv_obj_t *sys_storage_lbl;
     lv_obj_t *sys_tap_lbl;
     lv_obj_t *sys_bright_slider;
     lv_obj_t *sys_bright_lbl;
@@ -902,7 +903,7 @@ static void refresh_ha_ui(void)
     const theme_preset_t *sf = thm();
     const seed_colors_t *sd = seed();
     const bochix_config_t *c = &g.ha_snap.cfg;
-    char buf[128];
+    char buf[256];
 
     /* Devices */
     for (int i = 0; i < g.home_dev_count && i < c->dev_count; i++) {
@@ -1149,6 +1150,29 @@ static void refresh_system_telemetry(void)
             snprintf(buf, sizeof(buf), "RAM Terpakai: %ld MB / %ld MB", (tot - avail) / 1024, tot / 1024);
             lv_label_set_text(g.sys_mem_lbl, buf);
         }
+    }
+
+    if (g.sys_storage_lbl) {
+        char root_dev[64] = "";
+        FILE *fmp = fopen("/proc/mounts", "r");
+        if (fmp) {
+            char d[64], mp[64];
+            while (fscanf(fmp, "%63s %63s %*[^\n]\n", d, mp) == 2) {
+                if (strcmp(mp, "/") == 0 && strcmp(d, "rootfs") != 0 && strcmp(d, "/dev/root") != 0) {
+                    snprintf(root_dev, sizeof(root_dev), "%s", d);
+                }
+            }
+            fclose(fmp);
+        }
+        bool on_emmc = (strncmp(root_dev, "/dev/mmcblk", 11) == 0);
+        if (on_emmc) {
+            snprintf(buf, sizeof(buf), "Storage: eMMC Internal (%s)", root_dev);
+        } else if (access("/dev/mmcblk0", F_OK) == 0) {
+            snprintf(buf, sizeof(buf), "Storage: USB (eMMC siap: bochix-install-emmc)");
+        } else {
+            snprintf(buf, sizeof(buf), "Storage: USB (%s)", root_dev[0] ? root_dev : "live");
+        }
+        lv_label_set_text(g.sys_storage_lbl, buf);
     }
 
     snprintf(buf, sizeof(buf), "Sentuhan Sesi Ini: %d tap", (int)g.tap_count);
@@ -3562,6 +3586,9 @@ static void build_tab_sistem(lv_obj_t *body)
 
     g.sys_mem_lbl = lv_label_create(left);
     lv_obj_add_style(g.sys_mem_lbl, &g.st_body, 0);
+
+    g.sys_storage_lbl = lv_label_create(left);
+    lv_obj_add_style(g.sys_storage_lbl, &g.st_body, 0);
 
     g.sys_tap_lbl = lv_label_create(left);
     lv_obj_add_style(g.sys_tap_lbl, &g.st_heading, 0);

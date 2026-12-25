@@ -10,7 +10,7 @@ BR2_TOOLCHAIN_BUILDROOT_CXX=y
 # Global patches (ElitePad 900 Clover Trail patches 0001-0005 for Linux 6.12)
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_TPT2_PATH)/board/thinkpad-tablet2/patches"
 
-# System configuration (USB-only, eMMC internal storage untouched)
+# System configuration (boots from USB or internal eMMC via bochix-install-emmc)
 BR2_TARGET_GENERIC_HOSTNAME="bochix"
 BR2_TARGET_GENERIC_ISSUE="BochiX Smart Home OS (ThinkPad Tablet 2)"
 BR2_TARGET_GENERIC_ROOT_PASSWD="tpt2"
@@ -31,7 +31,7 @@ BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_TPT2_PATH)/board/thinkpad
 BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
 BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF=y
 
-# Minimal bring-up / diagnostic packages + SSH over USB-Ethernet (RTL8152)
+# Minimal bring-up / diagnostic packages + SSH + eMMC installer tools
 BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
 BR2_PACKAGE_DROPBEAR=y
 BR2_PACKAGE_EVTEST=y
@@ -39,6 +39,12 @@ BR2_PACKAGE_I2C_TOOLS=y
 BR2_PACKAGE_USBUTILS=y
 BR2_PACKAGE_LIBGPIOD=y
 BR2_PACKAGE_LIBGPIOD_TOOLS=y
+BR2_PACKAGE_UTIL_LINUX=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+BR2_PACKAGE_UTIL_LINUX_WIPEFS=y
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT=y
+BR2_PACKAGE_E2FSPROGS=y
 
 # Wi-Fi stack (Broadcom SDIO firmware + regulatory DB + wpa_supplicant + iw)
 BR2_PACKAGE_WPA_SUPPLICANT=y
@@ -56,10 +62,10 @@ BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y
 BR2_PACKAGE_LVGL=y
 BR2_PACKAGE_TPT2_LVGL_DEMO=y
 
-# Root filesystem (ext4 on USB stick partition 2)
+# Root filesystem (ext4 on USB stick or eMMC partition 2)
 BR2_TARGET_ROOTFS_EXT2=y
 BR2_TARGET_ROOTFS_EXT2_4=y
-BR2_TARGET_ROOTFS_EXT2_SIZE="192M"
+BR2_TARGET_ROOTFS_EXT2_SIZE="224M"
 # BR2_TARGET_ROOTFS_TAR is not set
 
 # 32-bit UEFI Bootloader: GRUB2 i386-efi -> /EFI/BOOT/bootia32.efi

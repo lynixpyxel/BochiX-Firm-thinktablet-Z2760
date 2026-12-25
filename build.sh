@@ -3,7 +3,7 @@
 # Lenovo ThinkPad Tablet 2 (Machine Type 3682, Intel Atom Z2760 Clover Trail).
 #
 # Run inside Linux or WSL2 (Ubuntu/Debian), NOT native Windows cmd/PowerShell.
-# Internal eMMC (CONFIG_MMC) is intentionally disabled in this test image.
+# Supports booting from USB and permanent install to internal eMMC via bochix-install-emmc.
 set -euo pipefail
 
 # Buildroot rejects PATH entries containing spaces (common in WSL2 via Windows PATH).
@@ -22,6 +22,7 @@ chmod +x \
     "${EXT_DIR}/board/thinkpad-tablet2/post-build.sh" \
     "${EXT_DIR}/board/thinkpad-tablet2/post-image.sh" \
     "${EXT_DIR}/board/thinkpad-tablet2/rootfs-overlay/usr/sbin/tpt2-wifi-action" \
+    "${EXT_DIR}/board/thinkpad-tablet2/rootfs-overlay/usr/sbin/bochix-install-emmc" \
     "${EXT_DIR}/board/thinkpad-tablet2/rootfs-overlay/etc/init.d/S45wifi" \
     "${EXT_DIR}/board/thinkpad-tablet2/rootfs-overlay/etc/init.d/S99lvgl-demo"
 
@@ -57,6 +58,7 @@ for sym in \
     CONFIG_CLOVERVIEW_SCU_RESET=y \
     CONFIG_USB_RTL8152=y \
     CONFIG_MMC=y \
+    CONFIG_MMC_BLOCK=y \
     CONFIG_MMC_SDHCI_ACPI=y \
     CONFIG_BRCMFMAC=m \
     CONFIG_BRCMFMAC_SDIO=y \
@@ -71,10 +73,6 @@ if grep -q "^CONFIG_PINCTRL_BAYTRAIL=" "${KCFG}"; then
     echo "ERROR: CONFIG_PINCTRL_BAYTRAIL must NOT be enabled!" >&2
     exit 1
 fi
-if grep -q "^CONFIG_MMC_BLOCK=" "${KCFG}"; then
-    echo "ERROR: CONFIG_MMC_BLOCK must NOT be enabled (keeps internal eMMC hidden)!" >&2
-    exit 1
-fi
 
 ls -lh \
     "${OUT_DIR}/images/efi-part/EFI/BOOT/bootia32.efi" \
@@ -82,4 +80,5 @@ ls -lh \
     "${OUT_DIR}/images/disk.img"
 
 echo ""
-echo "SUCCESS! Flash ${OUT_DIR}/images/disk.img to a USB flash drive (NOT internal eMMC)."
+echo "SUCCESS! Flash ${OUT_DIR}/images/disk.img to a USB flash drive."
+echo "Boot from USB, then run 'bochix-install-emmc' (via SSH or Ctrl+Alt+F2) to install permanently onto internal eMMC."

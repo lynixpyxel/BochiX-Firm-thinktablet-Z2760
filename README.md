@@ -2,7 +2,7 @@
 
 Minimal custom Linux smart-home wall-panel OS built with **Buildroot (i686)**, **Linux 6.12.117** (Intel Atom Z2760 Clover Trail patches), **32-bit UEFI GRUB2 (`bootia32.efi`)**, and **LVGL v9.2.2** (`efifb` + `evdev`) for the **Lenovo ThinkPad Tablet 2 (Machine Type 3682)**.
 
-> **Internal Storage Safety:** `CONFIG_MMC_BLOCK` is intentionally **disabled** (`# CONFIG_MMC_BLOCK is not set`) in the kernel configuration while `CONFIG_MMC` + `CONFIG_MMC_SDHCI_ACPI` stay enabled for SDIO Wi-Fi. This USB image cannot mount or modify the internal eMMC (`SanDisk SEM64G`).
+> **Internal eMMC Support:** `CONFIG_MMC_BLOCK=y` is enabled so BochiX can be installed permanently onto the internal `SanDisk SEM64G` eMMC (`/dev/mmcblk0`). The firmware **never** touches internal eMMC automatically on boot; it only writes to eMMC when you explicitly run `bochix-install-emmc` and confirm `YA-INSTALL-EMMC`.
 
 ---
 
@@ -32,7 +32,7 @@ Minimal custom Linux smart-home wall-panel OS built with **Buildroot (i686)**, *
 | Wi-Fi | Broadcom `BCM4330/4` SDIO (`INT33BB`, `_UID 2`) | Confirmed | Patch `0007` + Lenovo `GEW501WW` NVRAM + `brcmfmac feature_disable=0x8280 roamoff=1` (WPA2 verified) |
 | USB & Debug LAN | `INT33B6` / `INT33B9` + Realtek `RTL8152` | Confirmed | Patches `0001`–`0002`, Dropbear SSH (`root` / `tpt2`) |
 | Cold Reset | Clover Trail SCU `INT33B5` | Confirmed | Patch `0003` enables clean reboot |
-| Internal eMMC | SanDisk `SEM64G` (`INT33BA`) | Hidden (Safe) | `CONFIG_MMC_BLOCK` disabled by design |
+| Internal eMMC | SanDisk `SEM64G` (`INT33BA`) | Supported | `CONFIG_MMC_BLOCK=y` + `/usr/sbin/bochix-install-emmc` (GPT + 32-bit UEFI + full ~58 GB ext4) |
 
 ---
 
@@ -95,6 +95,22 @@ rm -rf output/build/tpt2-lvgl-demo-1.0.0
   sudo dd if=output/images/disk.img of=/dev/sdX bs=4M status=progress conv=fsync
   ```
 - **Booting ThinkPad Tablet 2:** Plug the USB drive into the full-size USB port, power on while holding **Volume Up** (or press **F12** on a USB keyboard), and choose the USB drive.
+
+---
+
+## Installing Permanently to Internal eMMC (`SanDisk SEM64G`)
+
+> **WARNING:** Installing to internal eMMC will **permanently erase Windows and all existing data** on `/dev/mmcblk0`.
+
+1. Flash `disk.img` to a USB flash drive and boot ThinkPad Tablet 2 from USB first.
+2. (Optional) Configure your Wi-Fi, Home Assistant (`:8080`), and Theme on USB first; the installer automatically copies your live `/etc/wpa_supplicant.conf`, `/etc/bochix/config.json`, and `/etc/bochix/prefs.json` to the eMMC.
+3. Open a shell on the tablet via SSH (`ssh root@<tablet-ip>`, password `tpt2`) or local USB keyboard (`Ctrl+Alt+F2`), then run:
+   ```sh
+   bochix-install-emmc
+   ```
+4. Verify the detected target disk (`/dev/mmcblk0`, e.g. `SEM64G`), then type `YA-INSTALL-EMMC`.
+5. The installer creates a clean GPT table (`128 MB` FAT32 ESP with both `/EFI/BOOT/bootia32.efi` and `/EFI/Microsoft/Boot/bootmgfw.efi` for Lenovo 32-bit UEFI compatibility + full remaining ~58 GB `ext4` rootfs), writes a unique `PARTUUID` + `ESP UUID` into `grub.cfg`, and copies the live system.
+6. Run `poweroff`, **unplug the USB flash drive**, and power the tablet back on. BochiX will boot directly from internal eMMC (verified on tab **Sistem -> Storage: eMMC Internal**).
 
 ---
 
