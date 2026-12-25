@@ -1,7 +1,7 @@
 # CHECKPOINT: Status Perkembangan Sistem BochiX & Home Assistant
 
-**Tanggal Checkpoint:** 2026-12-26 01:38 WIB  
-**Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) berjalan dengan tab **`Server`** (**Kontrol PC Utama terpisah** + **monitoring 3 server homelab bergrafik lingkaran `lv_arc`** lengkap dengan kapasitas `terpakai/total GB` & `Sisa GB`). Ketiga server (**`Lynix Homelab` `.180`**, **`Ryo Yamada` `.10`**, dan **`Ikuyo` `.67`**) sudah **ONLINE & LIVE**!
+**Tanggal Checkpoint:** 2026-12-26 01:42 WIB  
+**Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) berjalan dengan tab **`Server`** yang proporsional: bagian atas dibagi 2 kartu (**Kontrol PC Utama + Slider Volume** & **Media Player PC** lengkap dengan judul lagu, artis, progress bar, `Prev`/`Play-Pause`/`Next`/`Mute`), dan bagian bawah menampilkan **3 kartu Server Homelab** kompak dengan grafik lingkaran `lv_arc` + kapasitas `terpakai/total GB` & `Sisa GB`. Ketiga server (**`Lynix Homelab` `.180`**, **`Ryo Yamada` `.10`**, **`Ikuyo` `.67`**) dan **PC Utama** sudah **ONLINE & LIVE**!
 
 > **Keamanan:** Dokumen ini sengaja **tidak** menyimpan `ha_token`, kata sandi Wi-Fi, atau kata sandi Mosquitto MQTT agar aman untuk di-commit ke GitHub.
 
@@ -23,7 +23,7 @@
 ## 2. Status Firmware BochiX (Repo `e:\BochiX Firm`)
 
 - **Commit terbaru sebelum checkpoint:** `0a62046` (`Add on-screen Install eMMC tab (hidden automatically once booted from eMMC)`)
-- **Image USB terbaru:** `images/tpt2-lvgl-usb.img` (~290 MB, SHA-256: `941E73412D68596C7628E39D986F3319E5EC2297AABBCD4B90875FDEE908F765`)
+- **Image USB terbaru:** `images/tpt2-lvgl-usb.img` (~290 MB, SHA-256: `5071230B751C8122D59961421AE4528236675C7EA4383BED7E2C6A435531E44E`)
 - **Sudah selesai & terverifikasi di hardware ThinkPad Tablet 2 (3682):**
   - Linux 6.12.117 i686 + Clover Trail patches `0001` sampai `0007` (EHCI, SCU cold reset, GPIO `INT33B2`, I2C polling `INT33B1`, SDIO 1.8V `INT33BB`).
   - Touchscreen Atmel maXTouch `ATML1000` stabil (tanpa timeout `-110`).
@@ -31,7 +31,7 @@
   - Instalasi permanen ke **eMMC internal (`SanDisk SEM64G` / `/dev/mmcblk0`)** lewat halaman UI **Install eMMC** (`emmc_inst.c` + `/usr/sbin/bochix-install-emmc`); tab `Install` otomatis hilang saat boot dari eMMC.
   - Retro boot splash Ryo Yamada (`1366x768`, `/usr/share/bochix/splash.raw`).
   - UI LVGL v9.2.2 dengan **8 tab di eMMC** (`Beranda`, `Ruangan`, `Otomasi`, `Energi`, **`Server`**, `Wi-Fi`, `Tema`, `Sistem`), 6 palet tema (Material You Light/Dark + 4 Catppuccin), cuaca live **Haurpanggung, Garut** (Open-Meteo HTTPS), SNTP WIB, Auto-OLED Standby 10 menit, dan Web Configurator `:8080`.
-  - Binary terbaru (grafik lingkaran `lv_arc` + kapasitas RAM/Disk GB & Sisa GB) sudah di-hot-deploy live ke eMMC `/usr/bin/tpt2-lvgl-demo` (MD5 `f1a017404397d555202c52993b6b8b52`).
+  - Binary terbaru (PC Media Player + Volume Slider + 3 Kartu Server grafik lingkaran kompak) sudah di-hot-deploy live ke eMMC `/usr/bin/tpt2-lvgl-demo` (MD5 `140f9a9f21d13ac13bc5ccef7fc6e686`).
 
 ---
 
@@ -75,8 +75,9 @@
 - **Ruangan Direncanakan:** `Kamar` dan `Workspace` (ruangan PC; bisa diganti ke `Studio` / `Homelab` / `Setup PC` kapan saja).
 - **Perangkat Aktif (`devices[]` di Beranda — terpisah dari PC Utama agar `Matikan Semua` aman!):**
   1. **Lampu Server** -> `light.wled` (`light`, ruang `Workspace`, `circle` -> `sunny12`)
-- **Kontrol PC (`pc_control` di tab `Server`):**
-  - **PC Utama:** `wol_entity: switch.pc_utama`, `sleep_entity: button.pc_utama_pc_sleep`, `shutdown_entity: button.pc_utama_pc_shutdown` (konfirmasi 2 langkah).
+- **Kontrol PC & Media Player (`pc_control` + `media_player.pc_utama` di tab `Server`):**
+  - **PC Utama:** `wol_entity: switch.pc_utama`, `sleep_entity: button.pc_utama_pc_sleep`, `shutdown_entity: button.pc_utama_pc_shutdown` (konfirmasi 2 langkah) + Slider Volume PC langsung di kartu PC.
+  - **Media Player PC:** otomatis membaca `media_title`, `media_artist`, `media_album_name`, `media_position`, `media_duration`, `is_volume_muted` dari `media_player.pc_utama` + tombol `Prev`, `Putar/Jeda`, `Next`, `Suara/Bisu`.
 - **Monitoring Server (`servers[]` di tab `Server` — grafik lingkaran `lv_arc` + `terpakai/total GB` + `Sisa GB`):**
   1. **Lynix Homelab (`192.168.18.180`):** `srv_180_{online,cpu,ram,ram_used,ram_total,disk,disk_used,disk_total,temp,uptime}` (**LIVE!** RAM `3.8/7.6 GB`, Disk `50/233 GB`)
   2. **Ryo Yamada (`192.168.18.10`):** `srv_10_{online,cpu,ram,ram_used,ram_total,disk,disk_used,disk_total,temp,uptime}` (**LIVE!** RAM `2.4/22.8 GB`, Disk `41/103 GB`)

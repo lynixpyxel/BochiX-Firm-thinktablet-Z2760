@@ -28,6 +28,10 @@ typedef enum {
     HACMD_PC_WAKE,
     HACMD_PC_SLEEP,
     HACMD_PC_SHUTDOWN,
+    HACMD_MEDIA_PLAY_PAUSE,
+    HACMD_MEDIA_PREV,
+    HACMD_MEDIA_NEXT,
+    HACMD_MEDIA_TOGGLE_MUTE,
 } ha_cmd_type_t;
 
 typedef struct {
@@ -260,7 +264,7 @@ static void poll_ha_states(const bochix_config_t *cfg)
             }
         }
 
-        /* Match volume_slider (PC via HASS.Agent media_player or number) */
+        /* Match volume_slider + media player metadata (PC via HASS.Agent media_player) */
         if (cfg->vol_slider_entity[0] && strcmp(eid, cfg->vol_slider_entity) == 0) {
             g_snap.vol_slider_valid = !is_unavail;
             double vl = mj_num(attr, "volume_level", -1.0);
@@ -275,6 +279,16 @@ static void poll_ha_states(const bochix_config_t *cfg)
                     g_snap.vol_slider_pct = pct;
                 }
             }
+            g_snap.media.valid = !is_unavail;
+            g_snap.media.playing = (strcasecmp(stt, "playing") == 0);
+            g_snap.media.paused  = (strcasecmp(stt, "paused") == 0);
+            g_snap.media.muted   = mj_bool(attr, "is_volume_muted", false);
+            snprintf(g_snap.media.state_str, sizeof(g_snap.media.state_str), "%s", stt);
+            snprintf(g_snap.media.title, sizeof(g_snap.media.title), "%s", mj_str(attr, "media_title", ""));
+            snprintf(g_snap.media.artist, sizeof(g_snap.media.artist), "%s", mj_str(attr, "media_artist", ""));
+            snprintf(g_snap.media.album, sizeof(g_snap.media.album), "%s", mj_str(attr, "media_album_name", ""));
+            g_snap.media.duration_sec = mj_num(attr, "media_duration", 0.0);
+            g_snap.media.position_sec = mj_num(attr, "media_position", 0.0);
         }
 
         /* Match PZEM power / voltage / current / energy */
@@ -531,6 +545,46 @@ static void handle_cmd(const ha_cmd_t *cmd, bochix_config_t *cfg, time_t *last_w
         poll_ha_states(cfg);
         break;
     }
+    case HACMD_MEDIA_PLAY_PAUSE: {
+        if (!cfg->vol_slider_entity[0]) break;
+        mj_escape_str(cfg->vol_slider_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, "media_player", "media_play_pause", body);
+        usleep(250000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_MEDIA_PREV: {
+        if (!cfg->vol_slider_entity[0]) break;
+        mj_escape_str(cfg->vol_slider_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, "media_player", "media_previous_track", body);
+        usleep(250000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_MEDIA_NEXT: {
+        if (!cfg->vol_slider_entity[0]) break;
+        mj_escape_str(cfg->vol_slider_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, "media_player", "media_next_track", body);
+        usleep(250000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_MEDIA_TOGGLE_MUTE: {
+        if (!cfg->vol_slider_entity[0]) break;
+        pthread_mutex_lock(&g_mtx);
+        bool next_mute = !g_snap.media.muted;
+        pthread_mutex_unlock(&g_mtx);
+        mj_escape_str(cfg->vol_slider_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\",\"is_volume_muted\":%s}",
+                 esc, next_mute ? "true" : "false");
+        ha_call_service(cfg, "media_player", "volume_mute", body);
+        usleep(250000);
+        poll_ha_states(cfg);
+        break;
+    }
     default:
         break;
     }
@@ -653,3 +707,7 @@ void ha_client_master_all_off(void)         { push_cmd(HACMD_MASTER_OFF, 0); }
 void ha_client_pc_wake(void)                { push_cmd(HACMD_PC_WAKE, 0); }
 void ha_client_pc_sleep(void)               { push_cmd(HACMD_PC_SLEEP, 0); }
 void ha_client_pc_shutdown(void)            { push_cmd(HACMD_PC_SHUTDOWN, 0); }
+void ha_client_media_play_pause(void)       { push_cmd(HACMD_MEDIA_PLAY_PAUSE, 0); }
+void ha_client_media_prev(void)             { push_cmd(HACMD_MEDIA_PREV, 0); }
+void ha_client_media_next(void)             { push_cmd(HACMD_MEDIA_NEXT, 0); }
+void ha_client_media_toggle_mute(void)      { push_cmd(HACMD_MEDIA_TOGGLE_MUTE, 0); }

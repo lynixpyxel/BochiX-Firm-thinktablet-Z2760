@@ -351,7 +351,7 @@ static struct {
     lv_chart_series_t *en_ser;
     lv_obj_t *en_hint_lbl;
 
-    /* Tab 4: Server & Kontrol PC */
+    /* Tab 4: Server, Kontrol PC & Media Player */
     lv_obj_t *pc_shape;
     lv_obj_t *pc_icon_lbl;
     lv_obj_t *pc_name_lbl;
@@ -362,6 +362,20 @@ static struct {
     lv_obj_t *pc_shut_btn;
     lv_obj_t *pc_confirm_row;
     lv_obj_t *pc_confirm_yes_btn;
+    lv_obj_t *pc_vol_slider;
+    lv_obj_t *pc_vol_val_lbl;
+    bool      pc_vol_dragging;
+    lv_obj_t *media_shape;
+    lv_obj_t *media_icon_lbl;
+    lv_obj_t *media_title_lbl;
+    lv_obj_t *media_artist_lbl;
+    lv_obj_t *media_badge;
+    lv_obj_t *media_badge_lbl;
+    lv_obj_t *media_prog_bar;
+    lv_obj_t *media_pos_lbl;
+    lv_obj_t *media_dur_lbl;
+    lv_obj_t *media_play_lbl;
+    lv_obj_t *media_mute_lbl;
     lv_obj_t *srv_row;
     srv_card_ui_t srv_cards[BX_MAX_SERVERS];
     int srv_ui_count;
@@ -1372,12 +1386,16 @@ static void apply_theme(void)
         if (g.sensor_val_lbls[i]) lv_obj_set_style_text_color(g.sensor_val_lbls[i], lv_color_hex(sd->on_primary_container), 0);
     }
 
-    lv_obj_t *sls[3] = { g.bright_slider, g.vol_slider, g.sys_bright_slider };
-    for (int i = 0; i < 3; i++) {
+    lv_obj_t *sls[4] = { g.bright_slider, g.vol_slider, g.sys_bright_slider, g.pc_vol_slider };
+    for (int i = 0; i < 4; i++) {
         if (!sls[i]) continue;
         lv_obj_set_style_bg_color(sls[i], lv_color_hex(sf->surface_highest), LV_PART_MAIN);
         lv_obj_set_style_bg_color(sls[i], lv_color_hex(sd->primary), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(sls[i], lv_color_hex(sd->primary), LV_PART_KNOB);
+    }
+    if (g.media_prog_bar) {
+        lv_obj_set_style_bg_color(g.media_prog_bar, lv_color_hex(sf->surface_highest), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(g.media_prog_bar, lv_color_hex(sd->primary), LV_PART_INDICATOR);
     }
     if (g.sys_dimmer_sw) {
         lv_obj_set_style_bg_color(g.sys_dimmer_sw, lv_color_hex(sf->surface_highest), LV_PART_MAIN);
@@ -2731,8 +2749,8 @@ static void rebuild_dynamic_ui(void)
                 lv_obj_set_flex_align(mrow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
                 lv_obj_set_style_pad_column(mrow, 8, 0);
 
-                int32_t ring_sz = (c->server_count >= 4) ? 84 : 108;
-                int32_t arc_w = (c->server_count >= 4) ? 8 : 10;
+                int32_t ring_sz = (c->server_count >= 4) ? 80 : 100;
+                int32_t arc_w = (c->server_count >= 4) ? 8 : 9;
                 const lv_font_t *pct_font = (c->server_count >= 4) ? &lv_font_montserrat_16 : &lv_font_montserrat_20;
 
                 const char *mlbls[3] = { "CPU", "RAM", "Disk" };
@@ -2803,7 +2821,7 @@ static void rebuild_dynamic_ui(void)
                 /* Bottom Strip: Suhu & Uptime */
                 lv_obj_t *foot = lv_obj_create(card);
                 lv_obj_remove_style_all(foot);
-                lv_obj_set_size(foot, LV_PCT(100), 74);
+                lv_obj_set_size(foot, LV_PCT(100), 60);
                 lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
                 lv_obj_set_style_pad_column(foot, 10, 0);
 
@@ -3474,14 +3492,92 @@ static void refresh_server_tab(void)
         lv_label_set_text(g.pc_badge_lbl, c->pc.wol_entity[0] ? "Menunggu" : "Siaga");
     }
 
-    if (on && g.ha_snap.vol_slider_valid) {
-        snprintf(buf, sizeof(buf), "Terpisah dari Matikan Semua  |  Volume PC: %d%%", g.ha_snap.vol_slider_pct);
-    } else if (on) {
-        snprintf(buf, sizeof(buf), "PC menyala  |  Terpisah dari Matikan Semua Beranda");
+    if (on) {
+        snprintf(buf, sizeof(buf), "PC aktif  |  Terpisah dari Matikan Semua Beranda");
     } else {
         snprintf(buf, sizeof(buf), "PC mati/tidur  |  Ketuk Nyalakan (WoL) untuk menghidupkan");
     }
     lv_label_set_text(g.pc_sub_lbl, buf);
+
+    /* Sync PC Volume Slider in Kontrol PC card */
+    if (!g.pc_vol_dragging && g.pc_vol_slider && g.pc_vol_val_lbl) {
+        if (g.ha_snap.vol_slider_valid) {
+            lv_slider_set_value(g.pc_vol_slider, g.ha_snap.vol_slider_pct, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), g.ha_snap.media.muted ? "Bisu" : "%d%%", g.ha_snap.vol_slider_pct);
+            lv_label_set_text(g.pc_vol_val_lbl, buf);
+        } else {
+            lv_slider_set_value(g.pc_vol_slider, 0, LV_ANIM_OFF);
+            lv_label_set_text(g.pc_vol_val_lbl, "-");
+        }
+    }
+
+    /* Refresh Media Player PC Card */
+    if (g.media_title_lbl) {
+        const bx_media_state_t *md = &g.ha_snap.media;
+        bool has_track = md->valid && md->title[0];
+        if (g.media_shape) {
+            m3_shape_recolor(g.media_shape, md->playing ? sd->primary_container : sf->surface_highest);
+        }
+        if (g.media_icon_lbl) {
+            lv_obj_set_style_text_color(g.media_icon_lbl,
+                lv_color_hex(md->playing ? sd->on_primary_container : sf->text_secondary), 0);
+        }
+        if (md->playing) {
+            lv_obj_set_style_bg_color(g.media_badge, lv_color_hex(sf->ok_bg), 0);
+            lv_obj_set_style_text_color(g.media_badge_lbl, lv_color_hex(sf->ok_fg), 0);
+            lv_label_set_text(g.media_badge_lbl, "Memutar");
+        } else if (md->paused) {
+            lv_obj_set_style_bg_color(g.media_badge, lv_color_hex(sd->primary_container), 0);
+            lv_obj_set_style_text_color(g.media_badge_lbl, lv_color_hex(sd->on_primary_container), 0);
+            lv_label_set_text(g.media_badge_lbl, "Dijeda");
+        } else {
+            lv_obj_set_style_bg_color(g.media_badge, lv_color_hex(sf->surface_highest), 0);
+            lv_obj_set_style_text_color(g.media_badge_lbl, lv_color_hex(sf->text_secondary), 0);
+            lv_label_set_text(g.media_badge_lbl, md->valid ? "Siaga" : "Offline");
+        }
+
+        if (has_track) {
+            lv_label_set_text(g.media_title_lbl, md->title);
+            if (md->artist[0] && md->album[0] && strcmp(md->artist, md->album) != 0 && strcmp(md->title, md->album) != 0) {
+                snprintf(buf, sizeof(buf), "%.42s  |  %.42s", md->artist, md->album);
+                lv_label_set_text(g.media_artist_lbl, buf);
+            } else if (md->artist[0]) {
+                lv_label_set_text(g.media_artist_lbl, md->artist);
+            } else if (md->album[0]) {
+                lv_label_set_text(g.media_artist_lbl, md->album);
+            } else {
+                lv_label_set_text(g.media_artist_lbl, "Media PC Utama");
+            }
+        } else {
+            lv_label_set_text(g.media_title_lbl, "Tidak ada media diputar");
+            lv_label_set_text(g.media_artist_lbl,
+                md->valid ? "Putar musik atau video di PC untuk kontrol di sini" : "Menunggu PC & HASS.Agent online");
+        }
+
+        if (has_track && md->duration_sec > 0.5) {
+            int pos = (int)lround(md->position_sec);
+            int dur = (int)lround(md->duration_sec);
+            if (pos < 0) pos = 0;
+            if (pos > dur) pos = dur;
+            int pct = (dur > 0) ? (pos * 100 / dur) : 0;
+            lv_bar_set_value(g.media_prog_bar, pct, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), "%d:%02d", pos / 60, pos % 60);
+            lv_label_set_text(g.media_pos_lbl, buf);
+            snprintf(buf, sizeof(buf), "%d:%02d", dur / 60, dur % 60);
+            lv_label_set_text(g.media_dur_lbl, buf);
+        } else {
+            lv_bar_set_value(g.media_prog_bar, 0, LV_ANIM_OFF);
+            lv_label_set_text(g.media_pos_lbl, "0:00");
+            lv_label_set_text(g.media_dur_lbl, "0:00");
+        }
+
+        if (g.media_play_lbl) {
+            lv_label_set_text(g.media_play_lbl, md->playing ? (LV_SYMBOL_PAUSE " Jeda") : (LV_SYMBOL_PLAY " Putar"));
+        }
+        if (g.media_mute_lbl) {
+            lv_label_set_text(g.media_mute_lbl, md->muted ? (LV_SYMBOL_MUTE " Bisu") : (LV_SYMBOL_VOLUME_MAX " Suara"));
+        }
+    }
 
     for (int i = 0; i < g.srv_ui_count && i < c->server_count; i++) {
         const bx_server_state_t *ss = &g.ha_snap.servers[i];
@@ -3650,6 +3746,63 @@ static void on_pc_shut_yes(lv_event_t *e)
     add_log("Perintah Shutdown dikirim ke PC Utama", true);
 }
 
+static void on_pc_vol_slider(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    int v = (int)lv_slider_get_value(g.pc_vol_slider);
+    if (code == LV_EVENT_PRESSING || code == LV_EVENT_VALUE_CHANGED) {
+        g.pc_vol_dragging = true;
+        if (g.pc_vol_val_lbl) {
+            char b[16];
+            snprintf(b, sizeof(b), "%d%%", v);
+            lv_label_set_text(g.pc_vol_val_lbl, b);
+        }
+    } else if (code == LV_EVENT_RELEASED) {
+        g.pc_vol_dragging = false;
+        g.tap_count++;
+        if (g.ha_snap.cfg.vol_slider_entity[0]) {
+            ha_client_set_volume(v);
+        } else {
+            show_toast("Entity Volume PC belum diatur");
+        }
+    }
+}
+
+static void on_media_prev_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (g.media_shape) m3_anim_bounce_scale(g.media_shape, 200, g.prefs.motion, 320);
+    if (!g.ha_snap.cfg.vol_slider_entity[0]) { show_toast("Media Player PC belum diatur"); return; }
+    ha_client_media_prev();
+}
+
+static void on_media_play_pause_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (g.media_shape) m3_anim_bounce_scale(g.media_shape, 200, g.prefs.motion, 380);
+    if (!g.ha_snap.cfg.vol_slider_entity[0]) { show_toast("Media Player PC belum diatur"); return; }
+    ha_client_media_play_pause();
+}
+
+static void on_media_next_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (g.media_shape) m3_anim_bounce_scale(g.media_shape, 200, g.prefs.motion, 320);
+    if (!g.ha_snap.cfg.vol_slider_entity[0]) { show_toast("Media Player PC belum diatur"); return; }
+    ha_client_media_next();
+}
+
+static void on_media_mute_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (!g.ha_snap.cfg.vol_slider_entity[0]) { show_toast("Media Player PC belum diatur"); return; }
+    ha_client_media_toggle_mute();
+}
+
 static void build_tab_server(lv_obj_t *body)
 {
     lv_obj_t *tab = lv_obj_create(body);
@@ -3660,25 +3813,32 @@ static void build_tab_server(lv_obj_t *body)
     lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
     g.tab_views[4] = tab;
 
-    /* Top Card: Dedicated PC Control (WoL / Sleep / Safe 2-Step Shutdown) */
-    lv_obj_t *pc_card = lv_obj_create(tab);
+    /* Top Section (~268px): Split Row -> Kontrol PC Utama (Left) + Media Player PC (Right) */
+    lv_obj_t *top_row = lv_obj_create(tab);
+    lv_obj_remove_style_all(top_row);
+    lv_obj_set_size(top_row, LV_PCT(100), 268);
+    lv_obj_set_flex_flow(top_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(top_row, 14, 0);
+
+    /* Left Card: Kontrol PC Utama (WoL / Sleep / Safe 2-Step Shutdown + Volume Slider) */
+    lv_obj_t *pc_card = lv_obj_create(top_row);
     lv_obj_remove_style_all(pc_card);
     lv_obj_add_style(pc_card, &g.st_card, 0);
-    lv_obj_set_size(pc_card, LV_PCT(100), 116);
-    lv_obj_set_flex_flow(pc_card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(pc_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_size(pc_card, LV_PCT(46), LV_PCT(100));
+    lv_obj_set_flex_flow(pc_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(pc_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
     lv_obj_t *pleft = lv_obj_create(pc_card);
     lv_obj_remove_style_all(pleft);
-    lv_obj_set_size(pleft, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(pleft, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(pleft, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(pleft, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(pleft, 16, 0);
+    lv_obj_set_style_pad_column(pleft, 14, 0);
 
     lv_obj_t *sbox = lv_obj_create(pleft);
     lv_obj_remove_style_all(sbox);
-    lv_obj_set_size(sbox, 58, 58);
-    g.pc_shape = m3_shape_create(sbox, M3_SHAPE_SQUARE, false, 54, thm()->surface_highest);
+    lv_obj_set_size(sbox, 54, 54);
+    g.pc_shape = m3_shape_create(sbox, M3_SHAPE_SQUARE, false, 50, thm()->surface_highest);
     lv_obj_center(g.pc_shape);
     g.pc_icon_lbl = lv_label_create(sbox);
     lv_label_set_text(g.pc_icon_lbl, LV_SYMBOL_POWER);
@@ -3687,16 +3847,16 @@ static void build_tab_server(lv_obj_t *body)
 
     lv_obj_t *pcol = lv_obj_create(pleft);
     lv_obj_remove_style_all(pcol);
-    lv_obj_set_size(pcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(pcol, 1);
+    lv_obj_set_height(pcol, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(pcol, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(pcol, 4, 0);
 
     lv_obj_t *ptop = lv_obj_create(pcol);
     lv_obj_remove_style_all(ptop);
-    lv_obj_set_size(ptop, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(ptop, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(ptop, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(ptop, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(ptop, 12, 0);
+    lv_obj_set_flex_align(ptop, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     g.pc_name_lbl = lv_label_create(ptop);
     lv_obj_add_style(g.pc_name_lbl, &g.st_title, 0);
@@ -3704,7 +3864,7 @@ static void build_tab_server(lv_obj_t *body)
 
     g.pc_badge = lv_obj_create(ptop);
     lv_obj_remove_style_all(g.pc_badge);
-    lv_obj_set_size(g.pc_badge, 88, 26);
+    lv_obj_set_size(g.pc_badge, 84, 26);
     lv_obj_set_style_radius(g.pc_badge, 13, 0);
     lv_obj_set_style_bg_opa(g.pc_badge, LV_OPA_COVER, 0);
     g.pc_badge_lbl = lv_label_create(g.pc_badge);
@@ -3714,25 +3874,30 @@ static void build_tab_server(lv_obj_t *body)
 
     g.pc_sub_lbl = lv_label_create(pcol);
     lv_obj_add_style(g.pc_sub_lbl, &g.st_muted, 0);
-    lv_label_set_text(g.pc_sub_lbl, "Kontrol daya PC terpisah dari Matikan Semua Beranda");
+    lv_label_set_long_mode(g.pc_sub_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(g.pc_sub_lbl, LV_PCT(100));
+    lv_label_set_text(g.pc_sub_lbl, "Kontrol daya terpisah dari Matikan Semua Beranda");
 
-    /* Right: Action Buttons */
+    /* Middle: Power Action Buttons */
     g.pc_actions_row = lv_obj_create(pc_card);
     lv_obj_remove_style_all(g.pc_actions_row);
-    lv_obj_set_size(g.pc_actions_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(g.pc_actions_row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(g.pc_actions_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(g.pc_actions_row, 10, 0);
 
-    make_btn(g.pc_actions_row, LV_SYMBOL_POWER " Nyalakan (WoL)", &g.st_btn_primary, 48, on_pc_wake_btn, NULL, NULL);
-    make_btn(g.pc_actions_row, "Sleep", &g.st_btn, 48, on_pc_sleep_btn, NULL, NULL);
+    lv_obj_t *b_wol = make_btn(g.pc_actions_row, LV_SYMBOL_POWER " Nyalakan (WoL)", &g.st_btn_primary, 48, on_pc_wake_btn, NULL, NULL);
+    lv_obj_set_flex_grow(b_wol, 2);
+    lv_obj_t *b_slp = make_btn(g.pc_actions_row, "Sleep", &g.st_btn, 48, on_pc_sleep_btn, NULL, NULL);
+    lv_obj_set_flex_grow(b_slp, 1);
     g.pc_shut_btn = make_btn(g.pc_actions_row, "Shutdown", &g.st_btn, 48, on_pc_shut_ask, NULL, NULL);
+    lv_obj_set_flex_grow(g.pc_shut_btn, 1);
 
-    /* Right: Inline 2-Step Shutdown Confirmation */
+    /* Inline 2-Step Shutdown Confirmation */
     g.pc_confirm_row = lv_obj_create(pc_card);
     lv_obj_remove_style_all(g.pc_confirm_row);
-    lv_obj_set_size(g.pc_confirm_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(g.pc_confirm_row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(g.pc_confirm_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(g.pc_confirm_row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(g.pc_confirm_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(g.pc_confirm_row, 10, 0);
     lv_obj_add_flag(g.pc_confirm_row, LV_OBJ_FLAG_HIDDEN);
 
@@ -3741,9 +3906,148 @@ static void build_tab_server(lv_obj_t *body)
     lv_label_set_text(cl, "Yakin matikan PC?");
 
     make_btn(g.pc_confirm_row, "Batal", &g.st_btn, 48, on_pc_shut_cancel, NULL, NULL);
-    g.pc_confirm_yes_btn = make_btn(g.pc_confirm_row, "Ya, Matikan PC", &g.st_btn, 48, on_pc_shut_yes, NULL, NULL);
+    g.pc_confirm_yes_btn = make_btn(g.pc_confirm_row, "Ya, Matikan", &g.st_btn, 48, on_pc_shut_yes, NULL, NULL);
 
-    /* Bottom Row: Up to 4 Homelab Server Monitoring Cards */
+    /* Bottom of PC Card: Volume PC Slider Strip */
+    lv_obj_t *vol_box = lv_obj_create(pc_card);
+    lv_obj_remove_style_all(vol_box);
+    lv_obj_add_style(vol_box, &g.st_card_high, 0);
+    lv_obj_set_size(vol_box, LV_PCT(100), 62);
+    lv_obj_set_flex_flow(vol_box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(vol_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(vol_box, 14, 0);
+    lv_obj_set_style_pad_hor(vol_box, 14, 0);
+
+    lv_obj_t *vlbl = lv_label_create(vol_box);
+    lv_obj_add_style(vlbl, &g.st_body, 0);
+    lv_label_set_text(vlbl, LV_SYMBOL_VOLUME_MAX " Volume");
+
+    g.pc_vol_slider = lv_slider_create(vol_box);
+    lv_obj_set_flex_grow(g.pc_vol_slider, 1);
+    lv_obj_set_height(g.pc_vol_slider, 14);
+    lv_slider_set_range(g.pc_vol_slider, 0, 100);
+    lv_slider_set_value(g.pc_vol_slider, 0, LV_ANIM_OFF);
+    lv_obj_set_style_pad_all(g.pc_vol_slider, 6, LV_PART_KNOB);
+    lv_obj_add_event_cb(g.pc_vol_slider, on_pc_vol_slider, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(g.pc_vol_slider, on_pc_vol_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(g.pc_vol_slider, on_pc_vol_slider, LV_EVENT_RELEASED, NULL);
+
+    g.pc_vol_val_lbl = lv_label_create(vol_box);
+    lv_obj_add_style(g.pc_vol_val_lbl, &g.st_heading, 0);
+    lv_obj_set_width(g.pc_vol_val_lbl, 48);
+    lv_obj_set_style_text_align(g.pc_vol_val_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_text(g.pc_vol_val_lbl, "-");
+
+    /* Right Card: Media Player PC (Now Playing + Progress + Prev/Play/Next/Mute) */
+    lv_obj_t *med_card = lv_obj_create(top_row);
+    lv_obj_remove_style_all(med_card);
+    lv_obj_add_style(med_card, &g.st_card, 0);
+    lv_obj_set_flex_grow(med_card, 1);
+    lv_obj_set_height(med_card, LV_PCT(100));
+    lv_obj_set_flex_flow(med_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(med_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    lv_obj_t *mhdr = lv_obj_create(med_card);
+    lv_obj_remove_style_all(mhdr);
+    lv_obj_set_size(mhdr, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mhdr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mhdr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(mhdr, 14, 0);
+
+    lv_obj_t *mbox = lv_obj_create(mhdr);
+    lv_obj_remove_style_all(mbox);
+    lv_obj_set_size(mbox, 60, 60);
+    g.media_shape = m3_shape_create(mbox, M3_SHAPE_COOKIE9, false, 56, thm()->surface_highest);
+    lv_obj_center(g.media_shape);
+    g.media_icon_lbl = lv_label_create(mbox);
+    lv_label_set_text(g.media_icon_lbl, LV_SYMBOL_AUDIO);
+    lv_obj_set_style_text_font(g.media_icon_lbl, &lv_font_montserrat_24, 0);
+    lv_obj_center(g.media_icon_lbl);
+
+    lv_obj_t *mcol = lv_obj_create(mhdr);
+    lv_obj_remove_style_all(mcol);
+    lv_obj_set_flex_grow(mcol, 1);
+    lv_obj_set_height(mcol, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mcol, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(mcol, 4, 0);
+
+    lv_obj_t *mtop = lv_obj_create(mcol);
+    lv_obj_remove_style_all(mtop);
+    lv_obj_set_size(mtop, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mtop, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mtop, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(mtop, 10, 0);
+
+    g.media_title_lbl = lv_label_create(mtop);
+    lv_obj_add_style(g.media_title_lbl, &g.st_heading, 0);
+    lv_obj_set_style_text_font(g.media_title_lbl, &lv_font_montserrat_20, 0);
+    lv_label_set_long_mode(g.media_title_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_flex_grow(g.media_title_lbl, 1);
+    lv_label_set_text(g.media_title_lbl, "Tidak ada media diputar");
+
+    g.media_badge = lv_obj_create(mtop);
+    lv_obj_remove_style_all(g.media_badge);
+    lv_obj_set_size(g.media_badge, 84, 26);
+    lv_obj_set_style_radius(g.media_badge, 13, 0);
+    lv_obj_set_style_bg_opa(g.media_badge, LV_OPA_COVER, 0);
+    g.media_badge_lbl = lv_label_create(g.media_badge);
+    lv_obj_set_style_text_font(g.media_badge_lbl, &lv_font_montserrat_12, 0);
+    lv_label_set_text(g.media_badge_lbl, "Siaga");
+    lv_obj_center(g.media_badge_lbl);
+
+    g.media_artist_lbl = lv_label_create(mcol);
+    lv_obj_add_style(g.media_artist_lbl, &g.st_body, 0);
+    lv_label_set_long_mode(g.media_artist_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(g.media_artist_lbl, LV_PCT(100));
+    lv_label_set_text(g.media_artist_lbl, "Putar musik atau video di PC untuk kontrol di sini");
+
+    /* Progress Bar + Elapsed/Duration */
+    lv_obj_t *mprog = lv_obj_create(med_card);
+    lv_obj_remove_style_all(mprog);
+    lv_obj_set_size(mprog, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mprog, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(mprog, 6, 0);
+
+    g.media_prog_bar = lv_bar_create(mprog);
+    lv_obj_set_size(g.media_prog_bar, LV_PCT(100), 10);
+    lv_bar_set_range(g.media_prog_bar, 0, 100);
+    lv_bar_set_value(g.media_prog_bar, 0, LV_ANIM_OFF);
+    lv_obj_set_style_radius(g.media_prog_bar, 5, LV_PART_MAIN);
+    lv_obj_set_style_radius(g.media_prog_bar, 5, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(g.media_prog_bar, lv_color_hex(thm()->surface_highest), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(g.media_prog_bar, lv_color_hex(seed()->primary), LV_PART_INDICATOR);
+
+    lv_obj_t *mtime = lv_obj_create(mprog);
+    lv_obj_remove_style_all(mtime);
+    lv_obj_set_size(mtime, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mtime, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mtime, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    g.media_pos_lbl = lv_label_create(mtime);
+    lv_obj_add_style(g.media_pos_lbl, &g.st_muted, 0);
+    lv_label_set_text(g.media_pos_lbl, "0:00");
+
+    g.media_dur_lbl = lv_label_create(mtime);
+    lv_obj_add_style(g.media_dur_lbl, &g.st_muted, 0);
+    lv_label_set_text(g.media_dur_lbl, "0:00");
+
+    /* Transport Buttons: Prev / Play-Pause / Next / Mute */
+    lv_obj_t *mctrl = lv_obj_create(med_card);
+    lv_obj_remove_style_all(mctrl);
+    lv_obj_set_size(mctrl, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mctrl, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(mctrl, 10, 0);
+
+    lv_obj_t *b_prev = make_btn(mctrl, LV_SYMBOL_PREV " Prev", &g.st_btn, 50, on_media_prev_btn, NULL, NULL);
+    lv_obj_set_flex_grow(b_prev, 1);
+    lv_obj_t *b_play = make_btn(mctrl, LV_SYMBOL_PLAY " Putar", &g.st_btn_primary, 50, on_media_play_pause_btn, NULL, &g.media_play_lbl);
+    lv_obj_set_flex_grow(b_play, 2);
+    lv_obj_t *b_next = make_btn(mctrl, "Next " LV_SYMBOL_NEXT, &g.st_btn, 50, on_media_next_btn, NULL, NULL);
+    lv_obj_set_flex_grow(b_next, 1);
+    lv_obj_t *b_mute = make_btn(mctrl, LV_SYMBOL_VOLUME_MAX " Suara", &g.st_btn, 50, on_media_mute_btn, NULL, &g.media_mute_lbl);
+    lv_obj_set_flex_grow(b_mute, 1);
+
+    /* Bottom Row: Compact Homelab Server Monitoring Cards */
     g.srv_row = lv_obj_create(tab);
     lv_obj_remove_style_all(g.srv_row);
     lv_obj_set_width(g.srv_row, LV_PCT(100));

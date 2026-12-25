@@ -56,6 +56,19 @@ typedef struct {
 
 typedef struct {
     bool   valid;
+    bool   playing;
+    bool   paused;
+    bool   muted;
+    char   state_str[20];
+    char   title[128];
+    char   artist[96];
+    char   album[96];
+    double duration_sec;
+    double position_sec;
+} bx_media_state_t;
+
+typedef struct {
+    bool   valid;
     bool   loading;
     double temp_c;
     int    humidity;
@@ -100,6 +113,8 @@ typedef struct {
     bool pc_status_valid;
     bool pc_online;
 
+    bx_media_state_t media;
+
     bx_server_state_t servers[BX_MAX_SERVERS];
 
     bx_pzem_t    pzem;
@@ -124,5 +139,9 @@ void ha_client_master_all_off(void);
 void ha_client_pc_wake(void);
 void ha_client_pc_sleep(void);
 void ha_client_pc_shutdown(void);
+void ha_client_media_play_pause(void);
+void ha_client_media_prev(void);
+void ha_client_media_next(void);
+void ha_client_media_toggle_mute(void);
 
 #endif /* HA_CLIENT_H */
