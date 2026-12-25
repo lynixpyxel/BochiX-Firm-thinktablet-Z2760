@@ -10,8 +10,9 @@ Dokumen ini adalah titik masuk utama bagi AI agent yang membantu mengembangkan f
 ## Tugas yang Paling Sering Diminta
 
 ### 1. Setup Home Assistant & Perangkat IoT (Bardi, PC Volume, Relay DIY, PZEM-004T)
-Baca panduan operasional lengkap di:
-- **[docs/AI_AGENT_SETUP_HOME_ASSISTANT.md](docs/AI_AGENT_SETUP_HOME_ASSISTANT.md)**
+Baca panduan operasional lengkap dan status checkpoint terbaru di:
+- **[docs/CHECKPOINT_STATUS.md](docs/CHECKPOINT_STATUS.md)** (status live server, IP, entity aktif, & daftar TODO lanjutan)
+- **[docs/AI_AGENT_SETUP_HOME_ASSISTANT.md](docs/AI_AGENT_SETUP_HOME_ASSISTANT.md)** (runbook arsitektur, skema JSON, & API)
 
 Ringkasan cepat:
 - **Tidak perlu recompile atau flash ulang firmware** untuk menambah/mengubah perangkat, adegan, otomasi, sensor, atau lokasi cuaca.
