@@ -13,6 +13,7 @@
 #define BX_MAX_SCENES   4
 #define BX_MAX_AUTOS    8
 #define BX_MAX_SENSORS  4
+#define BX_MAX_SERVERS  4
 
 typedef enum {
     THEME_M3_LIGHT = 0,
@@ -53,6 +54,24 @@ typedef struct {
 } bx_sensor_cfg_t;
 
 typedef struct {
+    char name[48];
+    char wol_entity[96];
+    char shutdown_entity[96];
+    char sleep_entity[96];
+} bx_pc_cfg_t;
+
+typedef struct {
+    char name[48];
+    char host[48];
+    char status_entity[96];
+    char cpu_entity[96];
+    char ram_entity[96];
+    char disk_entity[96];
+    char temp_entity[96];
+    char uptime_entity[96];
+} bx_server_cfg_t;
+
+typedef struct {
     char ha_url[160];
     char ha_token[280];
     int  poll_interval_sec;
@@ -84,6 +103,11 @@ typedef struct {
 
     int sensor_count;
     bx_sensor_cfg_t sensors[BX_MAX_SENSORS];
+
+    bx_pc_cfg_t pc;
+
+    int server_count;
+    bx_server_cfg_t servers[BX_MAX_SERVERS];
 } bochix_config_t;
 
 typedef struct {

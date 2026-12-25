@@ -1,7 +1,7 @@
 # CHECKPOINT: Status Perkembangan Sistem BochiX & Home Assistant
 
-**Tanggal Checkpoint:** 2026-12-26 01:14 WIB  
-**Status Keseluruhan:** Tablet **BochiX** sudah terinstal permanen di eMMC internal dan terhubung live ke **Home Assistant** di homelab; **Lampu Server (WLED)**, **PC Utama (Wake-on-LAN + Shutdown + Sleep + Volume PC via HASS.Agent)**, **4 Adegan Cepat**, dan **Otomasi Jadwal Lampu Server** sudah aktif dan terverifikasi live.
+**Tanggal Checkpoint:** 2026-12-26 01:22 WIB  
+**Status Keseluruhan:** Tablet **BochiX** (eMMC internal `192.168.18.20`) sudah diperbarui live dengan tab baru **`Server`** (**Kontrol PC Utama terpisah** + **monitoring 3 server homelab** via Prometheus -> Home Assistant). Metrik `192.168.18.180` (CPU, RAM, Disk, Suhu, Uptime) sudah tampil live!
 
 > **Keamanan:** Dokumen ini sengaja **tidak** menyimpan `ha_token`, kata sandi Wi-Fi, atau kata sandi Mosquitto MQTT agar aman untuk di-commit ke GitHub.
 
@@ -12,7 +12,8 @@
 | Perangkat | Hostname / Peran | IP LAN / Wi-Fi | Port / Akses | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **Lenovo ThinkPad Tablet 2 (3682)** | `bochix` (BochiX Smart Home OS, **boot eMMC internal**) | `192.168.18.20` | Web Config `:8080`, SSH `root@192.168.18.20` | **ONLINE & TERHUBUNG KE HA** |
-| **Homelab Server** | `lynix-homelab` (Debian 13 trixie, `x86_64`) | `192.168.18.180` | SSH key `lymn1x@192.168.18.180`, HA `:8123`, ESPHome `:6052`, Mosquitto MQTT `:1883` | **ONLINE** |
+| **Homelab Server 1** | `lynix-homelab` (Debian 13 trixie, `x86_64`) | `192.168.18.180` | SSH key `lymn1x@192.168.18.180`, HA `:8123`, ESPHome `:6052`, Mosquitto `:1883`, Prometheus `:9090`, `node_exporter :9100` | **ONLINE (Metrik LIVE di BochiX)** |
+| **Homelab Server 2** | Debian (Apache 2.4.68) | `192.168.18.10` | SSH `:22`, HTTP `:80`, target Prometheus `192.168.18.10:9100` siap | **ONLINE (tinggal pasang `prometheus-node-exporter`)** |
 | **PC Windows Utama** | NIC `Intel I219-V` (`MAC A8:A1:59:F4:B4:E1`), **HASS.Agent v2.2.1** | `192.168.18.122` | WoL + Shutdown (`switch.pc_utama`), Volume (`media_player.pc_utama`), Sleep (`script.sleep_pc`), Local API `:5115` | **ONLINE & AKTIF PENUH DI BOCHIX** |
 | **Lampu WLED (Lampu Server)** | WLED Controller | `192.168.18.50` | Terintegrasi native di Home Assistant (`light.wled`) | **ONLINE & AKTIF DI BOCHIX** |
 
@@ -21,14 +22,15 @@
 ## 2. Status Firmware BochiX (Repo `e:\BochiX Firm`)
 
 - **Commit terbaru sebelum checkpoint:** `0a62046` (`Add on-screen Install eMMC tab (hidden automatically once booted from eMMC)`)
-- **Image USB terbaru:** `images/tpt2-lvgl-usb.img` (~290 MB, SHA-256: `B2DDE5127C392ED59DB3AD6D216A25A3E2DA3B5E078631EACE3BC16C270AA0EE`)
+- **Image USB terbaru:** `images/tpt2-lvgl-usb.img` (~290 MB, SHA-256: `051465F0FEF311024EA2E9DE3DA6D3F8918D31D0DC2FF96D4FF9C696844F733F`)
 - **Sudah selesai & terverifikasi di hardware ThinkPad Tablet 2 (3682):**
   - Linux 6.12.117 i686 + Clover Trail patches `0001` sampai `0007` (EHCI, SCU cold reset, GPIO `INT33B2`, I2C polling `INT33B1`, SDIO 1.8V `INT33BB`).
   - Touchscreen Atmel maXTouch `ATML1000` stabil (tanpa timeout `-110`).
   - Wi-Fi internal Broadcom `BCM4330/4` (`brcmfmac` + NVRAM resmi Lenovo `GEW501WW` + `feature_disable=0x82800 roamoff=1`), profil tersimpan di `/etc/wpa_supplicant.conf`.
   - Instalasi permanen ke **eMMC internal (`SanDisk SEM64G` / `/dev/mmcblk0`)** lewat halaman UI **Install eMMC** (`emmc_inst.c` + `/usr/sbin/bochix-install-emmc`); tab `Install` otomatis hilang saat boot dari eMMC.
   - Retro boot splash Ryo Yamada (`1366x768`, `/usr/share/bochix/splash.raw`).
-  - UI LVGL v9.2.2 dengan 7 tab (`Beranda`, `Ruangan`, `Otomasi`, `Energi`, `Wi-Fi`, `Tema`, `Sistem`), 6 palet tema (Material You Light/Dark + 4 Catppuccin), cuaca live **Haurpanggung, Garut** (Open-Meteo HTTPS), SNTP WIB, Auto-OLED Standby 10 menit, dan Web Configurator `:8080`.
+  - UI LVGL v9.2.2 dengan **8 tab di eMMC** (`Beranda`, `Ruangan`, `Otomasi`, `Energi`, **`Server`**, `Wi-Fi`, `Tema`, `Sistem`), 6 palet tema (Material You Light/Dark + 4 Catppuccin), cuaca live **Haurpanggung, Garut** (Open-Meteo HTTPS), SNTP WIB, Auto-OLED Standby 10 menit, dan Web Configurator `:8080`.
+  - Binary terbaru sudah di-hot-deploy live ke eMMC `/usr/bin/tpt2-lvgl-demo` (MD5 `05e3ecd3677062d568316eefb9ca6c15`).
 
 ---
 
@@ -70,9 +72,14 @@
 
 - **Home Assistant:** Terhubung ke `http://192.168.18.180:8123` (Long-Lived Token `BochiX Tablet` tersimpan lokal di `/etc/bochix/config.json` tablet).
 - **Ruangan Direncanakan:** `Kamar` dan `Workspace` (ruangan PC; bisa diganti ke `Studio` / `Homelab` / `Setup PC` kapan saja).
-- **Perangkat Aktif (`devices[]`):**
+- **Perangkat Aktif (`devices[]` di Beranda — terpisah dari PC Utama agar `Matikan Semua` aman!):**
   1. **Lampu Server** -> `light.wled` (`light`, ruang `Workspace`, `circle` -> `sunny12`)
-  2. **PC Utama** -> `switch.pc_utama` (`switch`, ruang `Workspace`, `square` -> `clover4`)
+- **Kontrol PC (`pc_control` di tab `Server`):**
+  - **PC Utama:** `wol_entity: switch.pc_utama`, `sleep_entity: button.pc_utama_pc_sleep`, `shutdown_entity: button.pc_utama_pc_shutdown` (konfirmasi 2 langkah).
+- **Monitoring Server (`servers[]` di tab `Server`):**
+  1. **Lynix Homelab (`192.168.18.180`):** `binary_sensor.srv_180_online`, `sensor.srv_180_{cpu,ram,disk,temp,uptime}` (**LIVE!**)
+  2. **Server 2 (`192.168.18.10`):** `binary_sensor.srv_10_online`, `sensor.srv_10_{cpu,ram,disk,temp,uptime}` (siap otomatis begitu `prometheus-node-exporter` dipasang di `.10`)
+  3. **Server 3:** slot siap pakai di `config.json`
 - **Slider Aktif:**
   - `light_slider`: **Lampu Server** (`light.wled`) *(sementara sampai Lampu Bardi masuk HA)*
   - `volume_slider`: **Volume PC** (`media_player.pc_utama`) *(terverifikasi live!)*
@@ -97,5 +104,8 @@
    - Isi `secrets.yaml` di `http://192.168.18.180:6052`, kompilasi & flash `bochix-esp32-node.yaml` ke ESP32 via USB (`web.esphome.io`), lalu adopt di Home Assistant.
    - Mapping 4 relay ke `devices[]` (tentukan nama beban & ruang `Kamar` / `Workspace`) dan 4 entity PZEM ke `power_sensor` agar kurva **Penggunaan Daya (Watt)** & tab **Energi** aktif live.
    - Setelah DHT22/DHT11 dipasang di `GPIO4`, uncomment di YAML -> Install OTA -> tampilkan di tile **Sensor Utama** BochiX.
-4. **[ ] Push GitHub:**
+4. **[ ] Aktifkan Metrik Server 2 (`192.168.18.10`) & Server 3:**
+   - Di server `192.168.18.10` (Debian), jalankan `sudo apt update && sudo apt install -y prometheus-node-exporter` (port `9100` sudah ditambahkan ke `prometheus.yml` & sensor `srv_10_*` sudah siap di HA -> otomatis tampil di BochiX!).
+   - Saat Server 3 sudah online, pasang `prometheus-node-exporter`, tambahkan ke `prometheus.yml` + `configuration.yaml` + `servers[2]` di `config.json`.
+5. **[ ] Push GitHub:**
    - Jalankan `git push` di `e:\BochiX Firm` untuk menyinkronkan commit eMMC, UI Installer, dan Checkpoint ini ke GitHub (dan opsional unggah `images/tpt2-lvgl-usb.img` ke GitHub Releases).

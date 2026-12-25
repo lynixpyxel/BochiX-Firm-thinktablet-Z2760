@@ -25,6 +25,9 @@ typedef enum {
     HACMD_TOGGLE_AUTO,
     HACMD_TRIGGER_AUTO,
     HACMD_MASTER_OFF,
+    HACMD_PC_WAKE,
+    HACMD_PC_SLEEP,
+    HACMD_PC_SHUTDOWN,
 } ha_cmd_type_t;
 
 typedef struct {
@@ -302,6 +305,52 @@ static void poll_ha_states(const bochix_config_t *cfg)
             g_snap.pzem.has_energy = true;
             g_snap.pzem.energy_kwh = nv;
         }
+
+        /* Match PC control WoL status */
+        if (cfg->pc.wol_entity[0] && strcmp(eid, cfg->pc.wol_entity) == 0) {
+            g_snap.pc_status_valid = !is_unavail;
+            g_snap.pc_online = is_on;
+        }
+
+        /* Match Server telemetry cards */
+        for (int i = 0; i < cfg->server_count; i++) {
+            const bx_server_cfg_t *sc = &cfg->servers[i];
+            bx_server_state_t *ss = &g_snap.servers[i];
+            if (sc->status_entity[0] && strcmp(eid, sc->status_entity) == 0) {
+                ss->status_valid = !is_unavail;
+                ss->online = is_on;
+            }
+            if (sc->cpu_entity[0] && strcmp(eid, sc->cpu_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_cpu = true; ss->cpu_pct = nv; }
+                else { ss->has_cpu = false; }
+            }
+            if (sc->ram_entity[0] && strcmp(eid, sc->ram_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_ram = true; ss->ram_pct = nv; }
+                else { ss->has_ram = false; }
+            }
+            if (sc->disk_entity[0] && strcmp(eid, sc->disk_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_disk = true; ss->disk_pct = nv; }
+                else { ss->has_disk = false; }
+            }
+            if (sc->temp_entity[0] && strcmp(eid, sc->temp_entity) == 0) {
+                if (is_valid_ha_num(stt, &nv)) { ss->has_temp = true; ss->temp_c = nv; }
+                else { ss->has_temp = false; }
+            }
+            if (sc->uptime_entity[0] && strcmp(eid, sc->uptime_entity) == 0) {
+                if (!is_unavail && stt[0]) {
+                    ss->has_uptime = true;
+                    if (is_valid_ha_num(stt, &nv)) {
+                        long hrs = (long)floor(nv);
+                        if (hrs >= 24) snprintf(ss->uptime_str, sizeof(ss->uptime_str), "%ldh %ldj", hrs / 24, hrs % 24);
+                        else snprintf(ss->uptime_str, sizeof(ss->uptime_str), "%.1f jam", nv);
+                    } else {
+                        snprintf(ss->uptime_str, sizeof(ss->uptime_str), "%.28s", stt);
+                    }
+                } else {
+                    ss->has_uptime = false;
+                }
+            }
+        }
     }
 
     g_snap.generation++;
@@ -326,6 +375,9 @@ static void handle_cmd(const ha_cmd_t *cmd, bochix_config_t *cfg, time_t *last_w
         memset(g_snap.sensors, 0, sizeof(g_snap.sensors));
         g_snap.light_slider_valid = false;
         g_snap.vol_slider_valid = false;
+        g_snap.pc_status_valid = false;
+        g_snap.pc_online = false;
+        memset(g_snap.servers, 0, sizeof(g_snap.servers));
         g_snap.generation++;
         pthread_mutex_unlock(&g_mtx);
         poll_ha_states(cfg);
@@ -430,6 +482,36 @@ static void handle_cmd(const ha_cmd_t *cmd, bochix_config_t *cfg, time_t *last_w
             ha_call_service(cfg, "homeassistant", "turn_off", body);
         }
         usleep(350000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_PC_WAKE: {
+        if (!cfg->pc.wol_entity[0]) break;
+        extract_domain(cfg->pc.wol_entity, "switch", dom, sizeof(dom));
+        mj_escape_str(cfg->pc.wol_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, dom, "turn_on", body);
+        usleep(300000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_PC_SLEEP: {
+        if (!cfg->pc.sleep_entity[0]) break;
+        extract_domain(cfg->pc.sleep_entity, "button", dom, sizeof(dom));
+        mj_escape_str(cfg->pc.sleep_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, dom, strcmp(dom, "button") == 0 ? "press" : "turn_on", body);
+        usleep(300000);
+        poll_ha_states(cfg);
+        break;
+    }
+    case HACMD_PC_SHUTDOWN: {
+        if (!cfg->pc.shutdown_entity[0]) break;
+        extract_domain(cfg->pc.shutdown_entity, "button", dom, sizeof(dom));
+        mj_escape_str(cfg->pc.shutdown_entity, esc, sizeof(esc));
+        snprintf(body, sizeof(body), "{\"entity_id\":\"%s\"}", esc);
+        ha_call_service(cfg, dom, strcmp(dom, "button") == 0 ? "press" : "turn_off", body);
+        usleep(300000);
         poll_ha_states(cfg);
         break;
     }
@@ -552,3 +634,6 @@ void ha_client_trigger_scene(int idx)       { push_cmd(HACMD_SCENE, idx); }
 void ha_client_toggle_auto(int idx)         { push_cmd(HACMD_TOGGLE_AUTO, idx); }
 void ha_client_trigger_auto(int idx)        { push_cmd(HACMD_TRIGGER_AUTO, idx); }
 void ha_client_master_all_off(void)         { push_cmd(HACMD_MASTER_OFF, 0); }
+void ha_client_pc_wake(void)                { push_cmd(HACMD_PC_WAKE, 0); }
+void ha_client_pc_sleep(void)               { push_cmd(HACMD_PC_SLEEP, 0); }
+void ha_client_pc_shutdown(void)            { push_cmd(HACMD_PC_SHUTDOWN, 0); }

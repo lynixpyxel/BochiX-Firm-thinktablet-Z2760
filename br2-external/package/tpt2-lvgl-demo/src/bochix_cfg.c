@@ -45,6 +45,7 @@ void bochix_cfg_defaults(bochix_config_t *cfg)
     cfg->sensors[1] = (bx_sensor_cfg_t){ "Tegangan", "", "V",   M3_SHAPE_CLOVER4 };
     cfg->sensors[2] = (bx_sensor_cfg_t){ "Arus",     "", "A",   M3_SHAPE_ARCH    };
     cfg->sensors[3] = (bx_sensor_cfg_t){ "Energi",   "", "kWh", M3_SHAPE_CIRCLE  };
+    snprintf(cfg->pc.name, sizeof(cfg->pc.name), "PC Utama");
 }
 
 static char *read_file_all(const char *path)
@@ -180,6 +181,34 @@ static bool parse_config_into(const mj_val_t *root, bochix_config_t *cfg)
                 snprintf(s->unit, sizeof(s->unit), "%s", mj_str(it, "unit", ""));
                 s->shape = bochix_shape_from_name(mj_str(it, "shape", "circle"), M3_SHAPE_CIRCLE);
             }
+        }
+    }
+
+    const mj_val_t *pc = mj_get(root, "pc_control");
+    if (pc && pc->type == MJ_OBJ) {
+        snprintf(cfg->pc.name, sizeof(cfg->pc.name), "%s", mj_str(pc, "name", "PC Utama"));
+        snprintf(cfg->pc.wol_entity, sizeof(cfg->pc.wol_entity), "%s", mj_str(pc, "wol_entity", ""));
+        snprintf(cfg->pc.shutdown_entity, sizeof(cfg->pc.shutdown_entity), "%s", mj_str(pc, "shutdown_entity", ""));
+        snprintf(cfg->pc.sleep_entity, sizeof(cfg->pc.sleep_entity), "%s", mj_str(pc, "sleep_entity", ""));
+    }
+
+    const mj_val_t *srvs = mj_get(root, "servers");
+    if (srvs && srvs->type == MJ_ARR) {
+        size_t n = mj_arr_len(srvs);
+        if (n > BX_MAX_SERVERS) n = BX_MAX_SERVERS;
+        cfg->server_count = 0;
+        for (size_t i = 0; i < n; i++) {
+            const mj_val_t *it = mj_arr_at(srvs, i);
+            if (!it || it->type != MJ_OBJ) continue;
+            bx_server_cfg_t *sv = &cfg->servers[cfg->server_count++];
+            snprintf(sv->name, sizeof(sv->name), "%s", mj_str(it, "name", "Server"));
+            snprintf(sv->host, sizeof(sv->host), "%s", mj_str(it, "host", ""));
+            snprintf(sv->status_entity, sizeof(sv->status_entity), "%s", mj_str(it, "status_entity", ""));
+            snprintf(sv->cpu_entity, sizeof(sv->cpu_entity), "%s", mj_str(it, "cpu_entity", ""));
+            snprintf(sv->ram_entity, sizeof(sv->ram_entity), "%s", mj_str(it, "ram_entity", ""));
+            snprintf(sv->disk_entity, sizeof(sv->disk_entity), "%s", mj_str(it, "disk_entity", ""));
+            snprintf(sv->temp_entity, sizeof(sv->temp_entity), "%s", mj_str(it, "temp_entity", ""));
+            snprintf(sv->uptime_entity, sizeof(sv->uptime_entity), "%s", mj_str(it, "uptime_entity", ""));
         }
     }
     return true;

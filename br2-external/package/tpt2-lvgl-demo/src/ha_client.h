@@ -27,9 +27,24 @@ typedef struct {
 } bx_auto_state_t;
 
 typedef struct {
-    bool valid;
-    char value_str[24];
+    bool   valid;
+    char   value_str[24];
 } bx_sensor_state_t;
+
+typedef struct {
+    bool   status_valid;
+    bool   online;
+    bool   has_cpu;
+    double cpu_pct;
+    bool   has_ram;
+    double ram_pct;
+    bool   has_disk;
+    double disk_pct;
+    bool   has_temp;
+    double temp_c;
+    bool   has_uptime;
+    char   uptime_str[32];
+} bx_server_state_t;
 
 typedef struct {
     bool   valid;
@@ -74,6 +89,11 @@ typedef struct {
     bool vol_slider_valid;
     int  vol_slider_pct;
 
+    bool pc_status_valid;
+    bool pc_online;
+
+    bx_server_state_t servers[BX_MAX_SERVERS];
+
     bx_pzem_t    pzem;
     bx_weather_t weather;
 
@@ -93,5 +113,8 @@ void ha_client_trigger_scene(int idx);
 void ha_client_toggle_auto(int idx);
 void ha_client_trigger_auto(int idx);
 void ha_client_master_all_off(void);
+void ha_client_pc_wake(void);
+void ha_client_pc_sleep(void);
+void ha_client_pc_shutdown(void);
 
 #endif /* HA_CLIENT_H */

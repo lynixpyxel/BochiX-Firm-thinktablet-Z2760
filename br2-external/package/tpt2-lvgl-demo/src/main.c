@@ -45,7 +45,7 @@
 #define NBITS(x) ((((x) - 1) / BITS_PER_LONG) + 1)
 #define TEST_BIT(bit, arr) (((arr)[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1UL)
 
-#define NUM_TABS      8
+#define NUM_TABS      9
 #define NUM_SEEDS     5
 #define MAX_LOGS      5
 #define MAX_ROOMS     8
@@ -204,6 +204,20 @@ typedef struct {
     lv_obj_t *meta_lbl;
 } dev_card_ui_t;
 
+typedef struct {
+    lv_obj_t *card;
+    lv_obj_t *badge;
+    lv_obj_t *badge_lbl;
+    lv_obj_t *cpu_bar;
+    lv_obj_t *cpu_lbl;
+    lv_obj_t *ram_bar;
+    lv_obj_t *ram_lbl;
+    lv_obj_t *disk_bar;
+    lv_obj_t *disk_lbl;
+    lv_obj_t *temp_lbl;
+    lv_obj_t *uptime_lbl;
+} srv_card_ui_t;
+
 static volatile sig_atomic_t g_running = 1;
 
 static struct {
@@ -331,6 +345,21 @@ static struct {
     lv_chart_series_t *en_ser;
     lv_obj_t *en_hint_lbl;
 
+    /* Tab 4: Server & Kontrol PC */
+    lv_obj_t *pc_shape;
+    lv_obj_t *pc_icon_lbl;
+    lv_obj_t *pc_name_lbl;
+    lv_obj_t *pc_sub_lbl;
+    lv_obj_t *pc_badge;
+    lv_obj_t *pc_badge_lbl;
+    lv_obj_t *pc_actions_row;
+    lv_obj_t *pc_shut_btn;
+    lv_obj_t *pc_confirm_row;
+    lv_obj_t *pc_confirm_yes_btn;
+    lv_obj_t *srv_row;
+    srv_card_ui_t srv_cards[BX_MAX_SERVERS];
+    int srv_ui_count;
+
     /* Tab 4: Wi-Fi Manager */
     wifi_snapshot_t wifi_snap;
     uint32_t last_wifi_gen;
@@ -454,13 +483,14 @@ static struct {
 } g;
 
 static const char *const TAB_NAMES[NUM_TABS] = {
-    "Beranda", "Ruangan", "Otomasi", "Energi", "Wi-Fi", "Tema", "Sistem", "Install"
+    "Beranda", "Ruangan", "Otomasi", "Energi", "Server", "Wi-Fi", "Tema", "Sistem", "Install"
 };
 static const char *const TAB_TITLES[NUM_TABS] = {
     "BochiX",
     "Manajemen Ruangan",
     "Aturan Otomasi",
     "Pemantauan Energi",
+    "Server & Kontrol PC",
     "Manajer Wi-Fi",
     "Tema & Tampilan",
     "Sistem & Konfigurasi",
@@ -471,6 +501,7 @@ static const char *const TAB_ICONS[NUM_TABS] = {
     LV_SYMBOL_LIST,
     LV_SYMBOL_CHARGE,
     LV_SYMBOL_BATTERY_FULL,
+    LV_SYMBOL_DRIVE,
     LV_SYMBOL_WIFI,
     LV_SYMBOL_TINT,
     LV_SYMBOL_SETTINGS,
@@ -593,6 +624,7 @@ static void refresh_ha_ui(void);
 static void refresh_home_hub(void);
 static void refresh_standby_content(void);
 static void refresh_install_ui(void);
+static void refresh_server_tab(void);
 
 /* ==================== Animations & Toast ==================== */
 
@@ -1130,6 +1162,7 @@ static void refresh_ha_ui(void)
 
     refresh_home_hub();
     refresh_standby_content();
+    refresh_server_tab();
 }
 
 static void read_sys_line(const char *path, char *out, size_t sz)
@@ -1408,6 +1441,24 @@ static void apply_theme(void)
         lv_obj_set_style_border_color(g.inst_confirm_yes_btn, lv_color_hex(sf->danger_bg), 0);
         lv_obj_set_style_text_color(g.inst_confirm_yes_btn, lv_color_hex(sf->danger_fg), 0);
     }
+    if (g.pc_shut_btn) {
+        lv_obj_set_style_bg_color(g.pc_shut_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_border_color(g.pc_shut_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_text_color(g.pc_shut_btn, lv_color_hex(sf->danger_fg), 0);
+    }
+    if (g.pc_confirm_yes_btn) {
+        lv_obj_set_style_bg_color(g.pc_confirm_yes_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_border_color(g.pc_confirm_yes_btn, lv_color_hex(sf->danger_bg), 0);
+        lv_obj_set_style_text_color(g.pc_confirm_yes_btn, lv_color_hex(sf->danger_fg), 0);
+    }
+    for (int i = 0; i < g.srv_ui_count; i++) {
+        lv_obj_t *bars[3] = { g.srv_cards[i].cpu_bar, g.srv_cards[i].ram_bar, g.srv_cards[i].disk_bar };
+        for (int b = 0; b < 3; b++) {
+            if (!bars[b]) continue;
+            lv_obj_set_style_bg_color(bars[b], lv_color_hex(sf->surface_highest), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(bars[b], lv_color_hex(sd->primary), LV_PART_INDICATOR);
+        }
+    }
 
     refresh_tema_tab();
     refresh_catalog_selection(false);
@@ -1617,8 +1668,8 @@ static void refresh_wifi_ui(void)
 static void switch_to_tab(int idx)
 {
     if (idx < 0 || idx >= NUM_TABS) return;
-    if (idx == 7 && !g.show_install_tab) return;
-    if (g.emmc_snap.state == EMMC_ST_RUNNING && idx != 7) {
+    if (idx == 8 && !g.show_install_tab) return;
+    if (g.emmc_snap.state == EMMC_ST_RUNNING && idx != 8) {
         show_toast("Tunggu instalasi eMMC selesai terlebih dahulu");
         return;
     }
@@ -1631,14 +1682,17 @@ static void switch_to_tab(int idx)
         else lv_obj_add_flag(g.tab_views[i], LV_OBJ_FLAG_HIDDEN);
     }
 
+    int32_t rail_y0 = g.show_install_tab ? 74 : 78;
+    int32_t rail_step = g.show_install_tab ? 68 : 74;
     int32_t cur_y = lv_obj_get_y(g.nav_indicator);
-    int32_t tgt_y = 78 + idx * 74 + 4;
+    int32_t tgt_y = rail_y0 + idx * rail_step + 4;
     anim_obj_y(g.nav_indicator, cur_y, tgt_y, 380);
 
     apply_theme();
-    if (idx == 4) wifi_mgr_request_refresh();
-    if (idx == 6) refresh_system_telemetry();
-    if (idx == 7) refresh_install_ui();
+    if (idx == 4) refresh_server_tab();
+    if (idx == 5) wifi_mgr_request_refresh();
+    if (idx == 7) refresh_system_telemetry();
+    if (idx == 8) refresh_install_ui();
 }
 
 /* ==================== Timers (Poll Wi-Fi, NTP, HA, Weather & Auto-OLED) ==================== */
@@ -1660,7 +1714,7 @@ static void on_poll_timer(lv_timer_t *t)
         g.wifi_was_connected = now_conn;
         refresh_wifi_ui();
         refresh_home_hub();
-        if (g.active_tab == 6) refresh_system_telemetry();
+        if (g.active_tab == 7) refresh_system_telemetry();
     }
 
     ntp_snapshot_t ns;
@@ -1735,7 +1789,7 @@ static void on_clock_timer(lv_timer_t *t)
     lv_label_set_text(g.clock_lbl, hhmm);
     refresh_home_hub();
     refresh_standby_content();
-    if (g.active_tab == 6) {
+    if (g.active_tab == 7) {
         refresh_system_telemetry();
     }
 
@@ -1783,7 +1837,7 @@ static void on_wifi_jump(lv_event_t *e)
 {
     (void)e;
     g.tap_count++;
-    switch_to_tab(4);
+    switch_to_tab(5);
 }
 
 static void on_theme_pick(lv_event_t *e)
@@ -2605,6 +2659,138 @@ static void rebuild_dynamic_ui(void)
         }
     }
 
+    /* 5. Server Monitoring Cards on Tab 4 (Server & PC) */
+    if (g.srv_row) {
+        lv_obj_clean(g.srv_row);
+        memset(g.srv_cards, 0, sizeof(g.srv_cards));
+        g.srv_ui_count = c->server_count;
+        if (c->server_count == 0) {
+            build_empty_setup_card(
+                g.srv_row,
+                "Belum Ada Server Terdaftar",
+                "Tambahkan array servers[] (CPU, RAM, Disk, Suhu, Uptime dari Home Assistant) lewat Web Config :8080 untuk memantau homelab Anda."
+            );
+        } else {
+            for (int i = 0; i < c->server_count && i < BX_MAX_SERVERS; i++) {
+                const bx_server_cfg_t *sc = &c->servers[i];
+                srv_card_ui_t *ui = &g.srv_cards[i];
+
+                lv_obj_t *card = lv_obj_create(g.srv_row);
+                lv_obj_remove_style_all(card);
+                lv_obj_add_style(card, &g.st_card, 0);
+                lv_obj_set_flex_grow(card, 1);
+                lv_obj_set_height(card, LV_PCT(100));
+                lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+                lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+                /* Header: Name + Host + Online/Offline badge */
+                lv_obj_t *hdr = lv_obj_create(card);
+                lv_obj_remove_style_all(hdr);
+                lv_obj_set_size(hdr, LV_PCT(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(hdr, LV_FLEX_FLOW_ROW);
+                lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+                lv_obj_t *hcol = lv_obj_create(hdr);
+                lv_obj_remove_style_all(hcol);
+                lv_obj_set_flex_grow(hcol, 1);
+                lv_obj_set_height(hcol, LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(hcol, LV_FLEX_FLOW_COLUMN);
+                lv_obj_set_style_pad_row(hcol, 2, 0);
+
+                lv_obj_t *nm = lv_label_create(hcol);
+                lv_obj_add_style(nm, &g.st_title, 0);
+                lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+                lv_obj_set_width(nm, LV_PCT(100));
+                lv_label_set_text(nm, sc->name);
+
+                lv_obj_t *hs = lv_label_create(hcol);
+                lv_obj_add_style(hs, &g.st_muted, 0);
+                lv_label_set_text(hs, sc->host[0] ? sc->host : "Belum diatur");
+
+                lv_obj_t *bd = lv_obj_create(hdr);
+                lv_obj_remove_style_all(bd);
+                lv_obj_set_size(bd, 84, 28);
+                lv_obj_set_style_radius(bd, 14, 0);
+                lv_obj_set_style_bg_opa(bd, LV_OPA_COVER, 0);
+                lv_obj_t *bl = lv_label_create(bd);
+                lv_obj_set_style_text_font(bl, &lv_font_montserrat_12, 0);
+                lv_label_set_text(bl, "Siaga");
+                lv_obj_center(bl);
+
+                /* 3 Metric Bars: CPU, RAM, Disk */
+                lv_obj_t *mcol = lv_obj_create(card);
+                lv_obj_remove_style_all(mcol);
+                lv_obj_set_size(mcol, LV_PCT(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(mcol, LV_FLEX_FLOW_COLUMN);
+                lv_obj_set_style_pad_row(mcol, 14, 0);
+
+                const char *mlbls[3] = { "CPU", "RAM", "Disk" };
+                lv_obj_t **bar_ptrs[3] = { &ui->cpu_bar, &ui->ram_bar, &ui->disk_bar };
+                lv_obj_t **val_ptrs[3] = { &ui->cpu_lbl, &ui->ram_lbl, &ui->disk_lbl };
+                for (int m = 0; m < 3; m++) {
+                    lv_obj_t *mb = lv_obj_create(mcol);
+                    lv_obj_remove_style_all(mb);
+                    lv_obj_set_size(mb, LV_PCT(100), LV_SIZE_CONTENT);
+                    lv_obj_set_flex_flow(mb, LV_FLEX_FLOW_COLUMN);
+                    lv_obj_set_style_pad_row(mb, 6, 0);
+
+                    lv_obj_t *mr = lv_obj_create(mb);
+                    lv_obj_remove_style_all(mr);
+                    lv_obj_set_size(mr, LV_PCT(100), LV_SIZE_CONTENT);
+                    lv_obj_set_flex_flow(mr, LV_FLEX_FLOW_ROW);
+                    lv_obj_set_flex_align(mr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+                    lv_obj_t *l = lv_label_create(mr);
+                    lv_obj_add_style(l, &g.st_body, 0);
+                    lv_label_set_text(l, mlbls[m]);
+
+                    *val_ptrs[m] = lv_label_create(mr);
+                    lv_obj_add_style(*val_ptrs[m], &g.st_heading, 0);
+                    lv_label_set_text(*val_ptrs[m], "-");
+
+                    *bar_ptrs[m] = lv_bar_create(mb);
+                    lv_obj_set_size(*bar_ptrs[m], LV_PCT(100), 16);
+                    lv_bar_set_range(*bar_ptrs[m], 0, 100);
+                    lv_bar_set_value(*bar_ptrs[m], 0, LV_ANIM_OFF);
+                    lv_obj_set_style_radius(*bar_ptrs[m], 8, LV_PART_MAIN);
+                    lv_obj_set_style_radius(*bar_ptrs[m], 8, LV_PART_INDICATOR);
+                }
+
+                /* Bottom Strip: Suhu & Uptime */
+                lv_obj_t *foot = lv_obj_create(card);
+                lv_obj_remove_style_all(foot);
+                lv_obj_set_size(foot, LV_PCT(100), 74);
+                lv_obj_set_flex_flow(foot, LV_FLEX_FLOW_ROW);
+                lv_obj_set_style_pad_column(foot, 10, 0);
+
+                const char *ftitles[2] = { "Suhu", "Uptime" };
+                lv_obj_t **fptrs[2] = { &ui->temp_lbl, &ui->uptime_lbl };
+                for (int f = 0; f < 2; f++) {
+                    lv_obj_t *ft = lv_obj_create(foot);
+                    lv_obj_remove_style_all(ft);
+                    lv_obj_add_style(ft, &g.st_card_high, 0);
+                    lv_obj_set_flex_grow(ft, 1);
+                    lv_obj_set_height(ft, LV_PCT(100));
+                    lv_obj_set_flex_flow(ft, LV_FLEX_FLOW_COLUMN);
+                    lv_obj_set_flex_align(ft, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+                    lv_obj_set_style_pad_row(ft, 4, 0);
+
+                    lv_obj_t *fl = lv_label_create(ft);
+                    lv_obj_add_style(fl, &g.st_muted, 0);
+                    lv_label_set_text(fl, ftitles[f]);
+
+                    *fptrs[f] = lv_label_create(ft);
+                    lv_obj_add_style(*fptrs[f], &g.st_heading, 0);
+                    lv_label_set_text(*fptrs[f], "-");
+                }
+
+                ui->card = card;
+                ui->badge = bd;
+                ui->badge_lbl = bl;
+            }
+        }
+    }
+
     refresh_ha_ui();
 }
 
@@ -2631,22 +2817,26 @@ static void build_nav_rail(lv_obj_t *scr)
     lv_label_set_text(lt, "BochiX");
     lv_obj_set_pos(lt, 22, 60);
 
+    int32_t rail_y0 = g.show_install_tab ? 74 : 78;
+    int32_t rail_step = g.show_install_tab ? 68 : 74;
+    int32_t rail_h = g.show_install_tab ? 60 : 64;
+
     g.nav_indicator = lv_obj_create(rail);
     lv_obj_remove_style_all(g.nav_indicator);
     lv_obj_set_size(g.nav_indicator, 64, 36);
-    lv_obj_set_pos(g.nav_indicator, 12, 82);
+    lv_obj_set_pos(g.nav_indicator, 12, rail_y0 + 4);
     lv_obj_set_style_radius(g.nav_indicator, 18, 0);
     lv_obj_set_style_bg_opa(g.nav_indicator, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(g.nav_indicator, 2, 0);
     lv_obj_remove_flag(g.nav_indicator, LV_OBJ_FLAG_CLICKABLE);
 
     for (int i = 0; i < NUM_TABS; i++) {
-        if (i == 7 && !g.show_install_tab) continue;
+        if (i == 8 && !g.show_install_tab) continue;
         lv_obj_t *btn = lv_button_create(rail);
         lv_obj_remove_style_all(btn);
         lv_obj_add_style(btn, &g.st_focus, LV_STATE_FOCUS_KEY);
-        lv_obj_set_size(btn, 80, 64);
-        lv_obj_set_pos(btn, 4, 78 + i * 74);
+        lv_obj_set_size(btn, 80, rail_h);
+        lv_obj_set_pos(btn, 4, rail_y0 + i * rail_step);
         lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(btn, 4, 0);
@@ -3214,6 +3404,268 @@ static void build_tab_energi(lv_obj_t *body)
     lv_label_set_long_mode(g.en_hint_lbl, LV_LABEL_LONG_WRAP);
 }
 
+/* ==================== Tab 4: Server & Kontrol PC ==================== */
+
+static void refresh_server_tab(void)
+{
+    if (!g.pc_name_lbl) return;
+    const theme_preset_t *sf = thm();
+    const seed_colors_t *sd = seed();
+    const bochix_config_t *c = &g.ha_snap.cfg;
+    char buf[96];
+
+    lv_label_set_text(g.pc_name_lbl, c->pc.name[0] ? c->pc.name : "PC Utama");
+    bool on = g.ha_snap.pc_status_valid && g.ha_snap.pc_online;
+    m3_shape_set(g.pc_shape, on ? M3_SHAPE_CLOVER4 : M3_SHAPE_SQUARE, false,
+                 on ? sd->primary : sf->surface_highest);
+    lv_obj_set_style_text_color(g.pc_icon_lbl, lv_color_hex(on ? sd->on_primary : sf->text_secondary), 0);
+
+    if (g.ha_snap.pc_status_valid) {
+        lv_obj_set_style_bg_color(g.pc_badge, lv_color_hex(on ? sf->ok_bg : sf->surface_highest), 0);
+        lv_obj_set_style_text_color(g.pc_badge_lbl, lv_color_hex(on ? sf->ok_fg : sf->text_secondary), 0);
+        lv_label_set_text(g.pc_badge_lbl, on ? "ONLINE" : "OFFLINE");
+    } else {
+        lv_obj_set_style_bg_color(g.pc_badge, lv_color_hex(sf->surface_highest), 0);
+        lv_obj_set_style_text_color(g.pc_badge_lbl, lv_color_hex(sf->text_secondary), 0);
+        lv_label_set_text(g.pc_badge_lbl, c->pc.wol_entity[0] ? "Menunggu" : "Siaga");
+    }
+
+    if (on && g.ha_snap.vol_slider_valid) {
+        snprintf(buf, sizeof(buf), "Terpisah dari Matikan Semua  |  Volume PC: %d%%", g.ha_snap.vol_slider_pct);
+    } else if (on) {
+        snprintf(buf, sizeof(buf), "PC menyala  |  Terpisah dari Matikan Semua Beranda");
+    } else {
+        snprintf(buf, sizeof(buf), "PC mati/tidur  |  Ketuk Nyalakan (WoL) untuk menghidupkan");
+    }
+    lv_label_set_text(g.pc_sub_lbl, buf);
+
+    for (int i = 0; i < g.srv_ui_count && i < c->server_count; i++) {
+        const bx_server_state_t *ss = &g.ha_snap.servers[i];
+        srv_card_ui_t *ui = &g.srv_cards[i];
+        if (!ui->card) continue;
+
+        bool srv_on = ss->status_valid ? ss->online : (ss->has_cpu || ss->has_ram);
+        bool has_any = ss->status_valid || ss->has_cpu || ss->has_ram || ss->has_disk;
+
+        if (!has_any) {
+            lv_obj_set_style_bg_color(ui->badge, lv_color_hex(sf->surface_highest), 0);
+            lv_obj_set_style_text_color(ui->badge_lbl, lv_color_hex(sf->text_secondary), 0);
+            lv_label_set_text(ui->badge_lbl, "Siaga");
+        } else if (srv_on) {
+            lv_obj_set_style_bg_color(ui->badge, lv_color_hex(sf->ok_bg), 0);
+            lv_obj_set_style_text_color(ui->badge_lbl, lv_color_hex(sf->ok_fg), 0);
+            lv_label_set_text(ui->badge_lbl, "Online");
+        } else {
+            lv_obj_set_style_bg_color(ui->badge, lv_color_hex(sf->danger_bg), 0);
+            lv_obj_set_style_text_color(ui->badge_lbl, lv_color_hex(sf->danger_fg), 0);
+            lv_label_set_text(ui->badge_lbl, "Offline");
+        }
+
+        if (ss->has_cpu) {
+            int32_t v = (int32_t)lround(ss->cpu_pct);
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            lv_bar_set_value(ui->cpu_bar, v, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), "%.1f%%", ss->cpu_pct);
+            lv_label_set_text(ui->cpu_lbl, buf);
+        } else {
+            lv_bar_set_value(ui->cpu_bar, 0, LV_ANIM_OFF);
+            lv_label_set_text(ui->cpu_lbl, "-");
+        }
+
+        if (ss->has_ram) {
+            int32_t v = (int32_t)lround(ss->ram_pct);
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            lv_bar_set_value(ui->ram_bar, v, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), "%.1f%%", ss->ram_pct);
+            lv_label_set_text(ui->ram_lbl, buf);
+        } else {
+            lv_bar_set_value(ui->ram_bar, 0, LV_ANIM_OFF);
+            lv_label_set_text(ui->ram_lbl, "-");
+        }
+
+        if (ss->has_disk) {
+            int32_t v = (int32_t)lround(ss->disk_pct);
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            lv_bar_set_value(ui->disk_bar, v, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), "%.1f%%", ss->disk_pct);
+            lv_label_set_text(ui->disk_lbl, buf);
+        } else {
+            lv_bar_set_value(ui->disk_bar, 0, LV_ANIM_OFF);
+            lv_label_set_text(ui->disk_lbl, "-");
+        }
+
+        if (ss->has_temp) {
+            snprintf(buf, sizeof(buf), "%.0f C", ss->temp_c);
+            lv_label_set_text(ui->temp_lbl, buf);
+        } else {
+            lv_label_set_text(ui->temp_lbl, "-");
+        }
+
+        lv_label_set_text(ui->uptime_lbl, ss->has_uptime ? ss->uptime_str : "-");
+    }
+}
+
+static void on_pc_wake_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (g.pc_shape) m3_anim_bounce_scale(g.pc_shape, 200, g.prefs.motion, 380);
+    if (!g.ha_snap.cfg.pc.wol_entity[0]) {
+        show_toast("Entity WoL PC belum diatur di :8080");
+        return;
+    }
+    ha_client_pc_wake();
+    add_log("Wake-on-LAN dikirim ke PC Utama", true);
+}
+
+static void on_pc_sleep_btn(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (g.pc_shape) m3_anim_bounce_scale(g.pc_shape, 200, g.prefs.motion, 380);
+    if (!g.ha_snap.cfg.pc.sleep_entity[0]) {
+        show_toast("Entity Sleep PC belum diatur di :8080");
+        return;
+    }
+    ha_client_pc_sleep();
+    add_log("Perintah Sleep dikirim ke PC Utama", true);
+}
+
+static void on_pc_shut_ask(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    if (!g.ha_snap.cfg.pc.shutdown_entity[0]) {
+        show_toast("Entity Shutdown PC belum diatur di :8080");
+        return;
+    }
+    lv_obj_add_flag(g.pc_actions_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(g.pc_confirm_row, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_pc_shut_cancel(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    lv_obj_add_flag(g.pc_confirm_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(g.pc_actions_row, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_pc_shut_yes(lv_event_t *e)
+{
+    (void)e;
+    g.tap_count++;
+    lv_obj_add_flag(g.pc_confirm_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(g.pc_actions_row, LV_OBJ_FLAG_HIDDEN);
+    ha_client_pc_shutdown();
+    add_log("Perintah Shutdown dikirim ke PC Utama", true);
+}
+
+static void build_tab_server(lv_obj_t *body)
+{
+    lv_obj_t *tab = lv_obj_create(body);
+    lv_obj_remove_style_all(tab);
+    lv_obj_set_size(tab, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(tab, 14, 0);
+    lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
+    g.tab_views[4] = tab;
+
+    /* Top Card: Dedicated PC Control (WoL / Sleep / Safe 2-Step Shutdown) */
+    lv_obj_t *pc_card = lv_obj_create(tab);
+    lv_obj_remove_style_all(pc_card);
+    lv_obj_add_style(pc_card, &g.st_card, 0);
+    lv_obj_set_size(pc_card, LV_PCT(100), 116);
+    lv_obj_set_flex_flow(pc_card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pc_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *pleft = lv_obj_create(pc_card);
+    lv_obj_remove_style_all(pleft);
+    lv_obj_set_size(pleft, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pleft, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pleft, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(pleft, 16, 0);
+
+    lv_obj_t *sbox = lv_obj_create(pleft);
+    lv_obj_remove_style_all(sbox);
+    lv_obj_set_size(sbox, 58, 58);
+    g.pc_shape = m3_shape_create(sbox, M3_SHAPE_SQUARE, false, 54, thm()->surface_highest);
+    lv_obj_center(g.pc_shape);
+    g.pc_icon_lbl = lv_label_create(sbox);
+    lv_label_set_text(g.pc_icon_lbl, LV_SYMBOL_POWER);
+    lv_obj_set_style_text_font(g.pc_icon_lbl, &lv_font_montserrat_20, 0);
+    lv_obj_center(g.pc_icon_lbl);
+
+    lv_obj_t *pcol = lv_obj_create(pleft);
+    lv_obj_remove_style_all(pcol);
+    lv_obj_set_size(pcol, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(pcol, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(pcol, 4, 0);
+
+    lv_obj_t *ptop = lv_obj_create(pcol);
+    lv_obj_remove_style_all(ptop);
+    lv_obj_set_size(ptop, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(ptop, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(ptop, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(ptop, 12, 0);
+
+    g.pc_name_lbl = lv_label_create(ptop);
+    lv_obj_add_style(g.pc_name_lbl, &g.st_title, 0);
+    lv_label_set_text(g.pc_name_lbl, "PC Utama");
+
+    g.pc_badge = lv_obj_create(ptop);
+    lv_obj_remove_style_all(g.pc_badge);
+    lv_obj_set_size(g.pc_badge, 88, 26);
+    lv_obj_set_style_radius(g.pc_badge, 13, 0);
+    lv_obj_set_style_bg_opa(g.pc_badge, LV_OPA_COVER, 0);
+    g.pc_badge_lbl = lv_label_create(g.pc_badge);
+    lv_obj_set_style_text_font(g.pc_badge_lbl, &lv_font_montserrat_12, 0);
+    lv_label_set_text(g.pc_badge_lbl, "Siaga");
+    lv_obj_center(g.pc_badge_lbl);
+
+    g.pc_sub_lbl = lv_label_create(pcol);
+    lv_obj_add_style(g.pc_sub_lbl, &g.st_muted, 0);
+    lv_label_set_text(g.pc_sub_lbl, "Kontrol daya PC terpisah dari Matikan Semua Beranda");
+
+    /* Right: Action Buttons */
+    g.pc_actions_row = lv_obj_create(pc_card);
+    lv_obj_remove_style_all(g.pc_actions_row);
+    lv_obj_set_size(g.pc_actions_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(g.pc_actions_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(g.pc_actions_row, 10, 0);
+
+    make_btn(g.pc_actions_row, LV_SYMBOL_POWER " Nyalakan (WoL)", &g.st_btn_primary, 48, on_pc_wake_btn, NULL, NULL);
+    make_btn(g.pc_actions_row, "Sleep", &g.st_btn, 48, on_pc_sleep_btn, NULL, NULL);
+    g.pc_shut_btn = make_btn(g.pc_actions_row, "Shutdown", &g.st_btn, 48, on_pc_shut_ask, NULL, NULL);
+
+    /* Right: Inline 2-Step Shutdown Confirmation */
+    g.pc_confirm_row = lv_obj_create(pc_card);
+    lv_obj_remove_style_all(g.pc_confirm_row);
+    lv_obj_set_size(g.pc_confirm_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(g.pc_confirm_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(g.pc_confirm_row, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(g.pc_confirm_row, 10, 0);
+    lv_obj_add_flag(g.pc_confirm_row, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *cl = lv_label_create(g.pc_confirm_row);
+    lv_obj_add_style(cl, &g.st_heading, 0);
+    lv_label_set_text(cl, "Yakin matikan PC?");
+
+    make_btn(g.pc_confirm_row, "Batal", &g.st_btn, 48, on_pc_shut_cancel, NULL, NULL);
+    g.pc_confirm_yes_btn = make_btn(g.pc_confirm_row, "Ya, Matikan PC", &g.st_btn, 48, on_pc_shut_yes, NULL, NULL);
+
+    /* Bottom Row: Up to 4 Homelab Server Monitoring Cards */
+    g.srv_row = lv_obj_create(tab);
+    lv_obj_remove_style_all(g.srv_row);
+    lv_obj_set_width(g.srv_row, LV_PCT(100));
+    lv_obj_set_flex_grow(g.srv_row, 1);
+    lv_obj_set_flex_flow(g.srv_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(g.srv_row, 14, 0);
+}
+
 static void build_tab_wifi(lv_obj_t *body)
 {
     lv_obj_t *tab = lv_obj_create(body);
@@ -3222,7 +3674,7 @@ static void build_tab_wifi(lv_obj_t *body)
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tab, 16, 0);
     lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
-    g.tab_views[4] = tab;
+    g.tab_views[5] = tab;
 
     lv_obj_t *left = lv_obj_create(tab);
     lv_obj_remove_style_all(left);
@@ -3391,7 +3843,7 @@ static void build_tab_tema(lv_obj_t *body)
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tab, 16, 0);
     lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
-    g.tab_views[5] = tab;
+    g.tab_views[6] = tab;
 
     /* Left: 6 Theme Presets (Material You Light/Dark + Catppuccin 4 flavors) */
     lv_obj_t *left = lv_obj_create(tab);
@@ -3577,7 +4029,7 @@ static void build_tab_sistem(lv_obj_t *body)
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tab, 16, 0);
     lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
-    g.tab_views[6] = tab;
+    g.tab_views[7] = tab;
 
     /* Left: Hardware & Layar */
     lv_obj_t *left = lv_obj_create(tab);
@@ -3896,7 +4348,7 @@ static void build_tab_install(lv_obj_t *body)
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(tab, 16, 0);
     lv_obj_add_flag(tab, LV_OBJ_FLAG_HIDDEN);
-    g.tab_views[7] = tab;
+    g.tab_views[8] = tab;
 
     /* Left: Installer Summary, Warning & Safe 2-Step Confirmation */
     lv_obj_t *left = lv_obj_create(tab);
@@ -4600,6 +5052,7 @@ int main(int argc, char **argv)
     build_tab_ruangan(body);
     build_tab_otomasi(body);
     build_tab_energi(body);
+    build_tab_server(body);
     build_tab_wifi(body);
     build_tab_tema(body);
     build_tab_sistem(body);
